@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Stromzähler</title>
+<meta name="claude:search" content="App für zwei Stromzähler in Kaskadenschaltung (Z1 und Z2) mit Wärmepumpe und PV-Anlage. Man fotografiert vier Zählerstände, prüft die erkannten Werte und sieht Verbrauch, Einspeisung, Kosten und Prognose. Gelbe Schaltzeichnung mit LCD-Zählern, Archiv, Monatsdiagramm, dazu Analysen wie Tarifvergleich, passender Abschlag, Arbeitszahl, PV-Amortisation und Speicher. Auch: Zählerstand-Tagebuch, Energie-Tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Zählerstände von Z1 und Z2 ablesen, berechnen und lokal archivieren.">
+<meta name="theme-color" content="#ffd60a" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#322c00" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Stromzähler">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" tabindex="-1"><p class="boot">Archiv wird geöffnet …</p></main>
+<nav id="nav" aria-label="Bereiche">
+  <a href="#uebersicht"><svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-7M21 20H2"/></svg>Übersicht</a>
+  <a href="#ablesen"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></svg>Ablesen</a>
+  <a href="#archiv"><svg viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>Archiv</a>
+  <a href="#analyse"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-10M15 5h5v5M3 21h18"/></svg>Analyse</a>
+  <a href="#mehr"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>Mehr</a>
+</nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Diese App braucht JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
