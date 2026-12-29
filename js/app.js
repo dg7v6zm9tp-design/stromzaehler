@@ -9,7 +9,7 @@ import { anomalies } from './insight.js';
 import { demoData, DEMO_VERSION, demoX } from './demo.js';
 import * as A from './analysis.js';
 
-export const VERSION = '1.3';
+export const VERSION = '1.4';
 const $ = s => document.querySelector(s), view = $('#view'), dlg = $('#dlg');
 const PREVIEW = !!window.claude || /(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -101,7 +101,7 @@ function firstOnly(r, d, clash, preview) {
   if (clash) {
     const n = r.z1b - r.z2b, p = r.z2l - r.z1l;
     return `<div class="sect"><div class="warnbox"><p><strong>Diese Stände passen nicht zusammen.</strong> ${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht.</p><p>Meist ist eine Zahl falsch gelesen oder zwei Fotos sind vertauscht. Hatte ein Zähler beim Einbau schon einen Stand, trag ihn ${preview ? 'nach dem Speichern' : 'unten'} ein.</p>${preview ? '' : '<p><button data-do="fix">Ablesung prüfen</button></p>'}</div>
-      <h2>Was trotzdem feststeht</h2><dl>${row('Netzbezug gesamt', kwh(r.z1b))}${row('Einspeisung ins Netz', kwh(r.z1l))}${row('Haushalt aus dem Netz', kwh(r.z2b))}${n >= 0 ? row(`${esc(settings.wp)} aus dem Netz`, kwh(n)) : ''}${p >= 0 ? row(`${esc(settings.wp)} aus PV`, kwh(p)) : ''}</dl><p><small>Direkt von den Zählern, also seit deren Einbau.</small></p></div>${preview ? '' : `<div class="sect">${startForm(true)}</div>`}`;
+      <h2>Was trotzdem feststeht</h2><dl>${row('Netzbezug gesamt', kwh(r.z1b))}${row('Einspeisung ins Netz', kwh(r.z1l))}${row('Haushalt aus dem Netz', kwh(r.z2b))}${n >= 0 ? row(`${esc(settings.wp)} aus dem Netz`, kwh(n)) : ''}${p >= 0 ? row(`${esc(settings.wp)} aus PV`, kwh(p)) : ''}${row('Differenz Z1', diffText(r.z1b - r.z1l))}${row('Differenz Z2', diffText(r.z2b - r.z2l))}</dl><p><small>Direkt von den Zählern, also seit deren Einbau.</small></p></div>${preview ? '' : `<div class="sect">${startForm(true)}</div>`}`;
   }
   const t = [...tariffs].sort((a, b) => b.from.localeCompare(a.from)).find(x => C.dayStart(x.from) <= r.t) || tariffs[0];
   const h = t && d.houseGrid * (t.house ?? 0) / 100, w = t && d.wpGrid * (t.wp ?? t.house ?? 0) / 100;
@@ -109,6 +109,7 @@ function firstOnly(r, d, clash, preview) {
       <p>Davon ${kwh(d.wpGrid)} aus dem Netz und ${kwh(d.wpPv)} aus PV.${d.cop != null ? ` Arbeitszahl ${num(d.cop, 1)}.` : ''}</p>
       <p><small>Gerechnet ab 0 kWh, also ab dem Einbau der Zähler. Mit der nächsten Ablesung siehst du auch einzelne Zeiträume.</small></p></div>
     <div class="sect"><h2>Kosten</h2>${t ? `<dl>${row('Haushalt aus dem Netz', eur(h))}${row(`${esc(settings.wp)} aus dem Netz`, eur(w))}${row('Strom ohne Grundpreis', eur(h + w), 'sum')}${t.feed != null ? row('Einspeisevergütung (extra)', eur(d.gridOut * t.feed / 100)) : ''}</dl><p><small>Mit dem Preis ab ${day(C.dayStart(t.from))}. Grundpreis und Abschlag rechnet die App mit, sobald sie das Einbaudatum kennt.</small></p>` : `<p>Trag deine Strompreise ein, dann rechnet die App die Kosten dazu.</p><a class="btn" href="#mehr">Preise eintragen</a>`}</div>
+    ${meterSection(d)}
     ${houseSection(d)}
     ${preview ? '' : `<div class="sect"><h2>Mehr mit dem Einbaudatum</h2><p>Damit kommen Verbrauch je Tag und Monat, volle Kosten, die Jahresprognose und die Analyse dazu.</p>${startForm()}</div>`}`;
 }
@@ -136,6 +137,13 @@ function costRows(c) {
     ${c.hasAdvance ? row('Abschläge, anteilig nach Tagen', eur(c.advance)) : ''}${c.hasFeed ? row('Einspeisevergütung (extra)', eur(c.feed)) : ''}</dl>
     ${c.missingDays > 0.5 ? `<p><small>Für ${plural(c.missingDays, 'Tag', 'Tage')} ist kein Preis hinterlegt. Diese Tage fehlen in den Kosten.</small></p>` : ''}`;
 }
+// Bezug und Einspeisung je Zähler gegeneinander gerechnet
+const diffText = n => Math.round(n) === 0 ? 'ausgeglichen' : `${kwh(Math.abs(n))} mehr ${n > 0 ? 'Bezug' : 'Einspeisung'}`;
+function meterSection(d) {
+  const one = (m, extra, a, b, n) => `<h3 style="margin:16px 0 4px">${m} ${esc(extra)}</h3><dl>${row('Bezug (1.8.0)', kwh(a))}${row('Einspeisung (2.8.0)', kwh(b))}${row('Differenz', diffText(n), 'sum')}</dl>`;
+  return `<div class="sect"><h2>Differenz je Zähler</h2>${one('Z1', settings.z1 || 'am Netz', d.gridIn, d.gridOut, d.net1)}${one('Z2', settings.z2 || 'Haushalt', d.z2In, d.z2Out, d.net2)}
+      <p><small>Dient zum Vergleich. Abgerechnet werden Bezug und Einspeisung getrennt, jeweils mit eigenem Preis.</small></p></div>`;
+}
 function houseSection(d) {
   return `<div class="sect"><h2>${d.pv != null ? 'Haushalt und PV' : 'Haushalt und Netz'}</h2><dl>
       ${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}
@@ -149,6 +157,7 @@ function results(ivs, d, a, b) {
   return `<div class="sect">${odd}${note}<h2>${esc(settings.wp)}</h2><p class="figure"><b>${num(d.wp)}</b> kWh</p>${splitBar(d)}
       <p>Im Schnitt ${num(d.wp / d.days, 1)} kWh am Tag, davon ${num(d.wpGrid / d.days, 1)} kWh aus dem Netz.${d.cop != null ? ` Arbeitszahl ${num(d.cop, 1)}.` : ''}</p></div>
     <div class="sect"><h2>Kosten</h2>${tariffs.length ? costRows(c) : `<p>Trag deine Strompreise ein, dann rechnet die App Kosten, Vergütung und den Vergleich mit deinem Abschlag aus.</p><a class="btn" href="#mehr">Preise eintragen</a>`}</div>
+    ${meterSection(d)}
     ${houseSection(d)}`;
 }
 
@@ -263,6 +272,7 @@ function paintCheck() {
     const net = two('z1b', 'z2b'), pv = two('z2l', 'z1l');
     if (net != null && pv != null) add(esc(settings.wp), net + pv, 'sum');
     add(`${esc(settings.wp)} aus dem Netz`, net); add(`${esc(settings.wp)} aus PV`, pv); add('Haushalt aus dem Netz', v('z2b')); add('Netzbezug gesamt', v('z1b')); add('Einspeisung ins Netz', v('z1l'));
+    for (const m of ['z1', 'z2']) if (v(m + 'b') != null && v(m + 'l') != null) rows.push(row(`Differenz ${m.toUpperCase()}`, diffText(v(m + 'b') - v(m + 'l'))));
   }
   if (clash) {
     const swap = !m.length && !C.zeroConflict({ z1b: r.z2b, z1l: r.z2l, z2b: r.z1b, z2l: r.z1l });
@@ -384,7 +394,7 @@ function pageReading() {
   Promise.all(SLOTS.map(async s => { const p = await db.get('photos', `${r.id}:${s.key}`); if (!p) return; shown[s.key] = p; const el = $('#shot-' + s.key); if (el && current === r.id) el.innerHTML = `<button data-do="view" data-k="${s.key}" aria-label="Foto ${s.meter} ${s.reg} groß ansehen"><img alt="" src="${esc(p.crop || urlOf(p))}"></button>`; })).catch(fail);
   return `<div class="head"><a class="back" href="#archiv">Zurück zum Archiv</a><h1>${day(r.t)}</h1><p class="mute" style="margin:4px 0 0">${clock(r.t)} Uhr${r.note ? ', ' + esc(r.note) : ''}</p></div>
     <div class="sect" style="padding-top:12px"><h2>Eingabe</h2><div class="reads">${SLOTS.map(s => `<figure><figcaption>${s.meter} ${s.reg} ${s.name}</figcaption>${lcdRow(r[s.key], `${s.meter} ${s.reg}`)}<div id="shot-${s.key}"></div></figure>`).join('')}</div>${r.pv != null || r.heat != null ? `<dl>${r.pv != null ? row('PV-Ertrag gesamt', kwh(r.pv)) : ''}${r.heat != null ? row('Wärmemenge gesamt', kwh(r.heat)) : ''}</dl>` : ''}</div>
-    <div class="sect"><h2>Ergebnis</h2>${d ? `<p class="mute">${iv ? `Seit ${day(iv.start)}, ${plural(d.days, 'Tag', 'Tage')}` : 'Seit Einbau der Zähler, gerechnet ab 0 kWh'}</p><dl>${row(esc(settings.wp), kwh(d.wp), 'sum')}${row('davon aus dem Netz', kwh(d.wpGrid))}${row('davon aus PV', kwh(d.wpPv))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${d.pv != null ? row('PV-Ertrag', kwh(d.pv)) + row('Haushalt gesamt', kwh(d.house)) : ''}${d.cop != null ? row('Erzeugte Wärme', kwh(d.heat)) + row('Arbeitszahl', num(d.cop, 1)) : ''}</dl>${c ? `<h3 style="margin:18px 0 10px">Kosten</h3>${costRows(c)}` : ''}` : `<p>${r.reset ? 'Neuer Startstand. Ab hier wird neu gerechnet.' : 'Das ist der Startwert für alle weiteren Ablesungen.'}</p>`}</div>
+    <div class="sect"><h2>Ergebnis</h2>${d ? `<p class="mute">${iv ? `Seit ${day(iv.start)}, ${plural(d.days, 'Tag', 'Tage')}` : 'Seit Einbau der Zähler, gerechnet ab 0 kWh'}</p><dl>${row(esc(settings.wp), kwh(d.wp), 'sum')}${row('davon aus dem Netz', kwh(d.wpGrid))}${row('davon aus PV', kwh(d.wpPv))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${row('Differenz Z1', diffText(d.net1))}${row('Differenz Z2', diffText(d.net2))}${d.pv != null ? row('PV-Ertrag', kwh(d.pv)) + row('Haushalt gesamt', kwh(d.house)) : ''}${d.cop != null ? row('Erzeugte Wärme', kwh(d.heat)) + row('Arbeitszahl', num(d.cop, 1)) : ''}</dl>${c ? `<h3 style="margin:18px 0 10px">Kosten</h3>${costRows(c)}` : ''}` : `<p>${r.reset ? 'Neuer Startstand. Ab hier wird neu gerechnet.' : 'Das ist der Startwert für alle weiteren Ablesungen.'}</p>`}</div>
     <div class="sect"><div class="row">${r.demo ? '' : '<button data-do="edit">Bearbeiten</button>'}<button class="bad" data-do="delete">Löschen</button></div></div>`;
 }
 async function startEdit() {
@@ -422,7 +432,7 @@ function pageMore() {
     <div class="sect"><h2>Bezeichnungen</h2><div class="stack"><label><span>Gerät zwischen Z1 und Z2</span><input id="s-wp" maxlength="30" autocomplete="off" value="${esc(settings.wp)}"></label><div class="two"><label><span>Zusatz für Z1</span><input id="s-z1" maxlength="16" autocomplete="off" placeholder="am Netz" value="${esc(settings.z1)}"></label><label><span>Zusatz für Z2</span><input id="s-z2" maxlength="16" autocomplete="off" placeholder="Haushalt" value="${esc(settings.z2)}"></label></div></div></div>
     ${install}
     <div class="sect"><h2>So wird gerechnet</h2><p>Grundlage ist das Messkonzept „Übereinspeisung mit Kaskadenmessung (MK C3)“. Gerechnet wird mit dem Unterschied zwischen zwei Ablesungen. Gibt es erst eine, rechnet die App ab 0 kWh, also ab dem Einbau der Zähler.</p>
-      <dl>${row(`${esc(settings.wp)} aus dem Netz`, 'Z1 1.8.0 − Z2 1.8.0')}${row(`${esc(settings.wp)} aus PV`, 'Z2 2.8.0 − Z1 2.8.0')}${row('Haushalt aus dem Netz', 'Z2 1.8.0')}${row('Haushalt aus PV', 'Ertrag − Z2 2.8.0')}${row('Selbst verbraucht', 'Ertrag − Z1 2.8.0')}${row('Arbeitszahl', 'Wärme ÷ Strom')}</dl>
+      <dl>${row(`${esc(settings.wp)} aus dem Netz`, 'Z1 1.8.0 − Z2 1.8.0')}${row(`${esc(settings.wp)} aus PV`, 'Z2 2.8.0 − Z1 2.8.0')}${row('Haushalt aus dem Netz', 'Z2 1.8.0')}${row('Haushalt aus PV', 'Ertrag − Z2 2.8.0')}${row('Selbst verbraucht', 'Ertrag − Z1 2.8.0')}${row('Arbeitszahl', 'Wärme ÷ Strom')}${row('Differenz je Zähler', '1.8.0 − 2.8.0')}</dl>
       <p><small>Die Zähler zeigen ganze kWh. Ein Ergebnis kann deshalb um wenige kWh abweichen. Hast du einen Batteriespeicher, stecken seine Verluste im Haushaltsverbrauch. Verbindlich ist immer die Abrechnung deines Netzbetreibers und Stromanbieters.</small></p></div>
     <div class="sect"><h2>Speicher</h2><p id="space">${db.persistent ? 'Die Daten liegen in dieser App auf deinem Gerät.' : 'Dieser Browser erlaubt gerade kein dauerhaftes Speichern. Eingaben gehen beim Schließen verloren.'}</p><button class="bad" data-do="wipe">Alle Daten löschen</button><p style="margin-top:16px"><small>Version ${VERSION}</small></p></div>`;
 }
@@ -446,10 +456,10 @@ function tariffDialog(id) {
 /* ---------- Sicherung ---------- */
 function csv() {
   const n = v => v == null || isNaN(v) ? '' : String(Math.round(v * 100) / 100).replace('.', ','), R = own(), ivs = C.intervals(R), q = s => `"${String(s ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const head = ['Datum', 'Uhrzeit', ...SLOTS.map(s => `${s.meter} ${s.reg} ${s.name}`), 'PV-Ertrag gesamt', 'Wärmemenge gesamt', 'Tage', `${settings.wp} aus Netz`, `${settings.wp} aus PV`, `${settings.wp} gesamt`, 'Haushalt aus Netz', 'Haushalt gesamt', 'Netzbezug', 'Einspeisung', 'Stromkosten EUR', 'Einspeisevergütung EUR', 'Arbeitszahl', 'Notiz'];
+  const head = ['Datum', 'Uhrzeit', ...SLOTS.map(s => `${s.meter} ${s.reg} ${s.name}`), 'PV-Ertrag gesamt', 'Wärmemenge gesamt', 'Tage', `${settings.wp} aus Netz`, `${settings.wp} aus PV`, `${settings.wp} gesamt`, 'Haushalt aus Netz', 'Haushalt gesamt', 'Netzbezug', 'Einspeisung', 'Differenz Z1 (Bezug - Einspeisung)', 'Differenz Z2 (Bezug - Einspeisung)', 'Stromkosten EUR', 'Einspeisevergütung EUR', 'Arbeitszahl', 'Notiz'];
   const rows = R.map(r => {
     const iv = ivs.find(i => i.end === r.t), d = iv && C.derive(C.windowSum([iv], iv.start, iv.end)), c = iv && tariffs.length ? C.costs([iv], tariffs, iv.start, iv.end) : null;
-    return [short(r.t), clock(r.t), ...SLOTS.map(s => n(r[s.key])), n(r.pv), n(r.heat), ...(d ? [n(d.days), n(d.wpGrid), n(d.wpPv), n(d.wp), n(d.houseGrid), n(d.house), n(d.gridIn), n(d.gridOut)] : Array(8).fill('')), n(c?.total), n(c?.feed), n(d?.cop), q(r.note)].join(';');
+    return [short(r.t), clock(r.t), ...SLOTS.map(s => n(r[s.key])), n(r.pv), n(r.heat), ...(d ? [n(d.days), n(d.wpGrid), n(d.wpPv), n(d.wp), n(d.houseGrid), n(d.house), n(d.gridIn), n(d.gridOut), n(d.net1), n(d.net2)] : Array(10).fill('')), n(c?.total), n(c?.feed), n(d?.cop), q(r.note)].join(';');
   });
   return '\ufeff' + [head.map(q).join(';'), ...rows].join('\r\n') + '\r\n';
 }

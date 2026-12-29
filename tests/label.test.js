@@ -28,3 +28,4 @@ test('unmögliche Stände werden erkannt', () => {
   assert.equal(zeroConflict(R), null); assert.match(zeroConflict({ ...R, z1b: 900 }), /Z1 1\.8\.0/); assert.match(zeroConflict({ ...R, z2l: 300 }), /Z2 2\.8\.0/);
   assert.equal(zeroConflict({ z1b: 5, z2b: null, z1l: NaN, z2l: 3 }), null);
 });
+test('Differenz aus Bezug und Einspeisung je Zähler', () => { const d = sinceZero({ ...R, z2b: 300 }); assert.equal(d.net1, 1100); assert.equal(d.net2, -220); });

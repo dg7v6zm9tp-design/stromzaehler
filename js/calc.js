@@ -60,6 +60,7 @@ export function derive(s) {
     houseGrid: s.z2b, wpGrid, wpPv, wp: wpGrid + wpPv,
     pv: s.pv, housePv: null, house: null, self: null, selfRate: null, autarky: null,
     heat: s.heat ?? null, cop: null,
+    net1: s.z1b - s.z1l, net2: s.z2b - s.z2l, // Bezug minus Einspeisung je Zähler, negativ = mehr eingespeist
   };
   if (r.heat != null && r.wp > 0) r.cop = r.heat / r.wp;
   if (s.pv != null) {
