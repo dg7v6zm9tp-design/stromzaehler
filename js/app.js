@@ -3,12 +3,13 @@ import * as C from './calc.js';
 import { SLOTS } from './calc.js';
 import { esc, num, kwh, flow, lcdRow, columns, legend, SERIES, monthName } from './draw.js';
 import { importPhoto, rereadPhoto } from './photo.js';
+import { assign, placeOf } from './label.js';
 import { makeZip, readZip } from './zip.js';
 import { anomalies } from './insight.js';
 import { demoData, DEMO_VERSION, demoX } from './demo.js';
 import * as A from './analysis.js';
 
-export const VERSION = '1.1';
+export const VERSION = '1.2';
 const $ = s => document.querySelector(s), view = $('#view'), dlg = $('#dlg');
 const PREVIEW = !!window.claude || /(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -55,30 +56,49 @@ function windowOf(p) {
 function pageOverview() {
   if (!readings.length) return pageEmpty();
   const ivs = C.intervals(readings), [a, b] = windowOf(period), end = [...readings].reverse().find(r => r.t <= b);
-  const s = C.windowSum(ivs, a, b), d = s.days ? C.derive(s) : null;
+  const s = C.windowSum(ivs, a, b), one = !s.days, clash = one && C.zeroConflict(end), d = one ? (clash || hasStart() ? null : C.sinceZero(end, settings.sameStart)) : C.derive(s);
   const demo = readings.some(r => r.demo) ? `<div class="note"><p><strong>Das sind Beispieldaten.</strong> Sie verschwinden, sobald du deine erste eigene Ablesung speicherst.</p><button class="link" data-do="demo-off">Beispiel jetzt entfernen</button></div>` : '';
   const seg = [['last', 'Zuletzt'], ['year', '12 Monate'], ['all', 'Gesamt'], ['own', 'Auswahl']];
   const pick = id => `<select id="p-${id}" aria-label="${id === 'from' ? 'Von' : 'Bis'}">${readings.map(r => `<option value="${esc(r.id)}" ${(id === 'from' ? a : b) === r.t ? 'selected' : ''}>${id === 'from' ? 'von' : 'bis'} ${short(r.t)}</option>`).join('')}</select>`;
   return `<div class="over"><section class="seal"><div class="in"><h1>Stromzähler</h1>
-    <p class="when">${d ? `${day(a)} bis ${day(b)}, ${plural(s.days, 'Tag', 'Tage')}` : `Stand vom ${day(b)}`}</p>
+    <p class="when">${one ? `${hasStart() ? 'Startstand' : 'Seit Einbau der Zähler, Stand'} vom ${day(b)}` : `${day(a)} bis ${day(b)}, ${plural(s.days, 'Tag', 'Tage')}`}</p>
     ${readings.length > 1 ? `<div class="seg" role="group" aria-label="Zeitraum">${seg.map(([k, n]) => `<button data-do="period" data-v="${k}" aria-pressed="${period.mode === k}">${n}</button>`).join('')}</div>` : ''}
     ${period.mode === 'own' && readings.length > 1 ? `<div class="range">${pick('from')}${pick('to')}</div>` : ''}
     ${flow(d, end, settings)}</div></section>
-    <div class="rest">${demo ? `<div class="sect" style="padding-bottom:0">${demo}</div>` : ''}${d ? results(ivs, d, a, b) + yearSection(ivs) : firstOnly()}</div></div>`;
+    <div class="rest">${demo ? `<div class="sect" style="padding-bottom:0">${demo}</div>` : ''}${one ? firstOnly(end, d, clash) : results(ivs, d, a, b) + yearSection(ivs) + laterStart()}</div></div>`;
 }
 
 function pageEmpty() {
   const hint = IOS && !INSTALLED && !PREVIEW ? `<div class="warnbox"><p><strong>Erst installieren, dann eintragen.</strong> Tippe in Safari auf „Teilen“ und „Zum Home-Bildschirm“. Die installierte App hat einen eigenen Speicher und übernimmt nichts, was du hier im Browser einträgst.</p></div>` : '';
   return `<div class="over"><section class="seal"><div class="in"><h1>Stromzähler</h1><p class="when">Z1 und Z2 ablesen, der Rest wird berechnet.</p>${flow(null, null, settings)}</div></section>
-    <div class="rest"><div class="sect">${hint}<h2>Noch keine Ablesung</h2><p>Fotografiere an beiden Zählern die Werte 1.8.0 und 2.8.0. Die App liest die Zahlen aus, du prüfst sie und speicherst.</p>
+    <div class="rest"><div class="sect">${hint}<h2>Noch keine Ablesung</h2><p>Fotografiere an beiden Zählern die Werte 1.8.0 und 2.8.0, jeweils mit dem Aufkleber Z1 oder Z2 im Bild. Die App liest die Zahlen aus und ordnet die Fotos zu, du prüfst sie und speicherst. Ergebnisse siehst du schon nach der ersten Ablesung.</p>
     <div class="row"><a class="btn pri" href="#ablesen">Erste Ablesung eintragen</a><button data-do="demo-on">Beispiel ansehen</button></div></div></div></div>`;
 }
 
-function firstOnly() {
-  return `<div class="sect"><h2>Der Anfang ist gemacht</h2><p>Verbrauch ist der Unterschied zwischen zwei Ablesungen. Mit der nächsten Ablesung erscheinen hier alle Ergebnisse.</p>
-    <div class="note"><h3>Oder ab Einbau rechnen</h3><p>Wurden beide Zähler am selben Tag neu mit 0 kWh eingebaut? Dann trag das Datum ein, und die App rechnet ab diesem Tag.</p>
-    <form id="zero" class="row"><label style="flex:1 1 180px"><span>Einbaudatum</span><input type="date" id="zero-date" max="${localISO(readings[0].t - C.DAY).slice(0, 10)}" required></label><button style="align-self:end">Startstand anlegen</button></form></div></div>`;
+// Eine einzige Ablesung: Die Zähler haben beim Einbau bei 0 begonnen, also ist ihr Stand der Verbrauch seitdem.
+function firstOnly(r, d, clash) {
+  if (hasStart()) return `<div class="sect"><h2>Startstand gespeichert</h2><p>Ab ${day(r.t)} wird gerechnet. Mit der nächsten Ablesung erscheinen hier alle Ergebnisse.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a></div>`;
+  if (clash) return `<div class="sect"><div class="warnbox"><p><strong>Diese Stände passen nicht zusammen.</strong> ${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht.</p><p>Prüfe im <a href="#archiv">Archiv</a>, ob Fotos oder Zahlen vertauscht sind. Hatte ein Zähler beim Einbau schon einen Stand, trag ihn hier ein.</p></div>${startForm(true)}</div>`;
+  const t = [...tariffs].sort((a, b) => b.from.localeCompare(a.from)).find(x => C.dayStart(x.from) <= r.t) || tariffs[0];
+  const h = t && d.houseGrid * (t.house ?? 0) / 100, w = t && d.wpGrid * (t.wp ?? t.house ?? 0) / 100;
+  return `<div class="sect"><h2>${esc(settings.wp)}</h2><p class="figure"><b>${num(d.wp)}</b> kWh</p>${splitBar(d)}
+      <p>Davon ${kwh(d.wpGrid)} aus dem Netz und ${kwh(d.wpPv)} aus PV.${d.cop != null ? ` Arbeitszahl ${num(d.cop, 1)}.` : ''}</p>
+      <p><small>Gerechnet ab 0 kWh, also ab dem Einbau der Zähler. Mit der nächsten Ablesung siehst du auch einzelne Zeiträume.</small></p></div>
+    <div class="sect"><h2>Kosten</h2>${t ? `<dl>${row('Haushalt aus dem Netz', eur(h))}${row(`${esc(settings.wp)} aus dem Netz`, eur(w))}${row('Strom ohne Grundpreis', eur(h + w), 'sum')}${t.feed != null ? row('Einspeisevergütung (extra)', eur(d.gridOut * t.feed / 100)) : ''}</dl><p><small>Mit dem Preis ab ${day(C.dayStart(t.from))}. Grundpreis und Abschlag rechnet die App mit, sobald sie das Einbaudatum kennt.</small></p>` : `<p>Trag deine Strompreise ein, dann rechnet die App die Kosten dazu.</p><a class="btn" href="#mehr">Preise eintragen</a>`}</div>
+    ${houseSection(d)}
+    <div class="sect"><h2>Mehr mit dem Einbaudatum</h2><p>Damit kommen Verbrauch je Tag und Monat, volle Kosten, die Jahresprognose und die Analyse dazu.</p>${startForm()}</div>`;
 }
+function startForm(open) {
+  const r = readings[0], extra = r.pv != null || r.heat != null;
+  return `<form id="zero" class="stack"><label><span>Einbaudatum der Zähler</span><input type="date" id="zero-date" max="${localISO(r.t - C.DAY).slice(0, 10)}" required></label>
+    ${extra ? `<label class="check"><input type="checkbox" id="zero-same" ${settings.sameStart ? 'checked' : ''}><span>${[r.pv != null && 'PV-Ertrag', r.heat != null && 'Wärmemenge'].filter(Boolean).join(' und ')} ${r.pv != null && r.heat != null ? 'zählen' : 'zählt'} auch erst seit diesem Tag</span></label>` : ''}
+    <details ${open ? 'open' : ''}><summary>Zähler begannen nicht bei 0</summary><div class="two">${SLOTS.map(x => `<label><span>${x.meter} ${x.reg}</span><span class="unit"><input id="zero-${x.key}" inputmode="decimal" autocomplete="off" placeholder="0"><em>kWh</em></span></label>`).join('')}</div><p><small>Die Anfangsstände stehen im Einbauprotokoll deines Netzbetreibers oder Elektrikers.</small></p></details>
+    <div><button>Ab Einbau rechnen</button></div></form>`;
+}
+// Auch später lässt sich der Einbau noch als Startpunkt nachtragen
+const hasStart = () => !readings.length || readings[0].note === START || SLOTS.every(x => readings[0][x.key] === 0);
+const START = 'Zählereinbau';
+const laterStart = () => isDemo() || hasStart() ? '' : `<div class="sect"><details><summary>Ab Einbau der Zähler rechnen</summary><p>Mit dem Einbaudatum zählt auch der Verbrauch vor deiner ersten Ablesung mit.</p>${startForm()}</details></div>`;
 
 const row = (k, v, c = '') => `<div class="${c}"><dt>${k}</dt><dd>${v}</dd></div>`;
 function splitBar(d) {
@@ -92,6 +112,12 @@ function costRows(c) {
     ${c.hasAdvance ? row('Abschläge, anteilig nach Tagen', eur(c.advance)) : ''}${c.hasFeed ? row('Einspeisevergütung (extra)', eur(c.feed)) : ''}</dl>
     ${c.missingDays > 0.5 ? `<p><small>Für ${plural(c.missingDays, 'Tag', 'Tage')} ist kein Preis hinterlegt. Diese Tage fehlen in den Kosten.</small></p>` : ''}`;
 }
+function houseSection(d) {
+  return `<div class="sect"><h2>${d.pv != null ? 'Haushalt und PV' : 'Haushalt und Netz'}</h2><dl>
+      ${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}
+      ${d.pv != null ? row('Haushalt aus PV', kwh(d.housePv)) + row('Haushalt gesamt', kwh(d.house), 'sum') + row('PV-Ertrag', kwh(d.pv)) + row('Selbst verbraucht', `${kwh(d.self)}${d.selfRate != null ? `, ${num(100 * d.selfRate)} %` : ''}`) + (d.autarky != null ? row('Autarkie', `${num(100 * d.autarky)} %`) : '') : ''}</dl>
+      ${d.pv == null ? '<p><small>Trägst du beim Ablesen auch den Gesamtertrag deiner PV-Anlage ein, kommen Eigenverbrauch, Autarkie und der gesamte Haushaltsverbrauch dazu.</small></p>' : ''}</div>`;
+}
 function results(ivs, d, a, b) {
   const c = C.costs(ivs, tariffs, a, b);
   const odd = d.wpGrid < 0 || d.wpPv < 0 ? `<div class="warnbox"><p>Ein Anteil ist negativ. Das kann bei dieser Schaltung nicht sein. Prüfe im Archiv, ob Z1 und Z2 vertauscht sind.</p></div>` : '';
@@ -99,10 +125,7 @@ function results(ivs, d, a, b) {
   return `<div class="sect">${odd}${note}<h2>${esc(settings.wp)}</h2><p class="figure"><b>${num(d.wp)}</b> kWh</p>${splitBar(d)}
       <p>Im Schnitt ${num(d.wp / d.days, 1)} kWh am Tag, davon ${num(d.wpGrid / d.days, 1)} kWh aus dem Netz.${d.cop != null ? ` Arbeitszahl ${num(d.cop, 1)}.` : ''}</p></div>
     <div class="sect"><h2>Kosten</h2>${tariffs.length ? costRows(c) : `<p>Trag deine Strompreise ein, dann rechnet die App Kosten, Vergütung und den Vergleich mit deinem Abschlag aus.</p><a class="btn" href="#mehr">Preise eintragen</a>`}</div>
-    <div class="sect"><h2>${d.pv != null ? 'Haushalt und PV' : 'Haushalt und Netz'}</h2><dl>
-      ${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}
-      ${d.pv != null ? row('Haushalt aus PV', kwh(d.housePv)) + row('Haushalt gesamt', kwh(d.house), 'sum') + row('PV-Ertrag', kwh(d.pv)) + row('Selbst verbraucht', `${kwh(d.self)}${d.selfRate != null ? `, ${num(100 * d.selfRate)} %` : ''}`) + (d.autarky != null ? row('Autarkie', `${num(100 * d.autarky)} %`) : '') : ''}</dl>
-      ${d.pv == null ? '<p><small>Trägst du beim Ablesen auch den Gesamtertrag deiner PV-Anlage ein, kommen Eigenverbrauch, Autarkie und der gesamte Haushaltsverbrauch dazu.</small></p>' : ''}</div>`;
+    ${houseSection(d)}`;
 }
 
 function yearSection(ivs) {
@@ -154,8 +177,8 @@ function pageForm() {
   const f = form(), isEdit = f === edit;
   return `<div class="head">${isEdit ? '<a class="back" href="#ablesung">Zurück</a>' : ''}<h1>${isEdit ? 'Ablesung bearbeiten' : 'Neue Ablesung'}</h1></div>
   <div class="pad" style="max-width:760px;margin:auto">
-    <p>Vier Werte, am besten direkt nacheinander fotografiert: Z1 und Z2, jeweils 1.8.0 und 2.8.0.</p>
-    <input type="file" id="multi" accept="image/*" multiple><label for="multi" class="btn wide">Alle 4 Fotos auf einmal wählen</label>
+    <p>Vier Fotos, am besten direkt nacheinander: Z1 und Z2, jeweils 1.8.0 und 2.8.0. Nimm den Aufkleber Z1 oder Z2 mit aufs Bild, dann ordnet die App jedes Foto selbst zu.</p>
+    <input type="file" id="multi" accept="image/*" multiple><label for="multi" class="btn wide">Alle 4 Fotos auf einmal wählen</label><p class="hint" id="f-read" role="status" style="margin-top:8px"></p>
     <div class="slots">${SLOTS.map(s => `<section class="slot" id="slot-${s.key}"></section>`).join('')}</div>
     <div class="stack">
       <label><span>Zeitpunkt</span><input type="datetime-local" id="f-t" value="${localISO(stamp(f))}"><small id="f-when"></small></label>
@@ -169,13 +192,32 @@ function pageForm() {
     <div class="row" style="padding:4px 0 24px">${isEdit ? '' : '<button class="link bad" data-do="discard">Eingaben verwerfen</button>'}</div>
   </div>`;
 }
-const busy = {};
+const busy = {}; let reading = 0;
+const nameOf = k => { const s = SLOTS.find(x => x.key === k); return `${s.meter} ${s.reg}`; };
+// Woher kommt die Zuordnung dieses Fotos? Bei Zweifeln mit einem Knopf zum Umsortieren.
+function placeHint(key, p) {
+  if (!p.seen || p.manual) return '';
+  const s = SLOTS.find(x => x.key === key), { meter, reg } = p.seen, other = s.reg === '1.8.0' ? '2.8.0' : '1.8.0';
+  const move = to => `<button class="link" data-do="move" data-k="${key}" data-to="${to}">${form().photos[to] ? 'Mit' : 'Nach'} ${nameOf(to)} ${form().photos[to] ? 'tauschen' : 'verschieben'}</button>`;
+  if ((meter && meter !== s.meter) || (reg && reg !== s.reg)) { const to = placeOf(meter || s.meter, reg || s.reg); return `<p class="hint w">Auf dem Foto steht ${[meter, reg].filter(Boolean).join(' und ')}.</p><div>${move(to)}</div>`; }
+  if (meter && reg) return `<p class="hint">${meter} und ${reg} auf dem Foto erkannt.</p>`;
+  const twin = form().photos[placeOf(s.meter, other)]?.seen;
+  if (meter && twin?.meter === meter && twin.reg === other) return `<p class="hint">${meter} erkannt. Das andere Foto zeigt ${other}, also gehört dieses zu ${s.reg}.</p>`;
+  if (meter) return `<p class="hint w">${meter} erkannt, 1.8.0 oder 2.8.0 aber nicht lesbar. Bitte prüfen.</p><div>${move(placeOf(s.meter, other))}</div>`;
+  return `<p class="hint w">${reg ? `${reg} erkannt, der` : 'Der'} Aufkleber Z1 oder Z2 ist nicht lesbar. Bitte prüfen.</p><div>${move(placeOf(s.meter === 'Z1' ? 'Z2' : 'Z1', s.reg))}</div>`;
+}
+function swapPhotos(a, b) {
+  const f = form(); [f.photos[a], f.photos[b]] = [f.photos[b], f.photos[a]]; [f.v[a], f.v[b]] = [f.v[b], f.v[a]];
+  for (const k of [a, b]) if (!f.photos[k]) delete f.photos[k];
+  if (f.photos[b]) f.photos[b].manual = true; // von Hand zugeordnet, nicht mehr nachfragen
+}
 function paintSlot(key) {
   const el = $('#slot-' + key); if (!el) return;
   const s = SLOTS.find(x => x.key === key), f = form(), p = f.photos[key], active = document.activeElement?.id === 'v-' + key;
   if (active && !busy[key] && el.querySelector('input')) el.querySelector('input').blur();
   let hint = '';
-  if (p) hint = !p.read ? '<p class="hint w">Zahl nicht erkannt. Tippe auf das Bild und stell den Ausschnitt ein, oder trag den Wert ein.</p>' : p.read.sure ? '<p class="hint">Automatisch gelesen. Bitte mit dem Bild vergleichen.</p>' : '<p class="hint w">Unsicher gelesen. Bitte genau vergleichen.</p>';
+  if (p) hint = !p.read ? '<p class="hint w">Zahl nicht erkannt. Tippe auf das Bild und stell den Ausschnitt ein, oder trag den Wert ein.</p>' : p.read.sure ? '<p class="hint">Zahl automatisch gelesen. Bitte mit dem Bild vergleichen.</p>' : '<p class="hint w">Zahl unsicher gelesen. Bitte genau vergleichen.</p>';
+  if (p) hint = placeHint(key, p) + hint;
   el.innerHTML = `<header><b>${s.meter}</b><span>${s.reg} ${s.name}</span></header>
     ${busy[key] ? '<div class="shot busy">Zählerstand wird gelesen …</div>' : p ? `<button class="shot" data-do="photo" data-k="${key}" aria-label="Foto ${s.meter} ${s.reg} öffnen und Ausschnitt einstellen"><img alt="" src="${esc(p.crop || urlOf(p))}"></button>` : ''}
     <div class="body"><span class="unit"><input id="v-${key}" data-k="${key}" inputmode="decimal" autocomplete="off" aria-label="Zählerstand ${s.meter} ${s.reg} ${s.name}" placeholder="Zählerstand" value="${esc(f.v[key])}"><em>kWh</em></span>${hint}
@@ -196,27 +238,48 @@ function paintCheck() {
     const d = C.derive(C.windowSum(C.intervals([prev, r]), prev.t, r.t));
     if (d.days) out.push(`<div class="note"><p>Seit ${day(prev.t)}: <strong>${esc(settings.wp)} ${kwh(d.wp)}</strong>, davon ${kwh(d.wpPv)} aus PV. Haushalt aus dem Netz ${kwh(d.houseGrid)}, eingespeist ${kwh(d.gridOut)}.</p></div>`);
   }
+  if (!prev && !warn.length) {
+    const has = (...k) => k.every(x => r[x] != null && !isNaN(r[x])), clash = C.zeroConflict(r), t = [];
+    if (has('z1b', 'z2b')) t.push(`${esc(settings.wp)} aus dem Netz ${kwh(Math.max(0, r.z1b - r.z2b))}`); if (has('z1l', 'z2l')) t.push(`${esc(settings.wp)} aus PV ${kwh(Math.max(0, r.z2l - r.z1l))}`);
+    if (has('z2b')) t.push(`Haushalt aus dem Netz ${kwh(r.z2b)}`); if (has('z1b')) t.push(`Netzbezug gesamt ${kwh(r.z1b)}`); if (has('z1l')) t.push(`eingespeist ${kwh(r.z1l)}`);
+    if (clash) out.push(`<div class="warnbox"><p>${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht. Sind Fotos vertauscht?</p></div>`);
+    else if (t.length) out.push(`<div class="note"><p><strong>Seit Einbau der Zähler:</strong> ${t.join(', ')}.</p></div>`);
+  }
   el.innerHTML = out.join('');
 }
 
-async function takePhotos(list) { // [[slot, File], …]
-  const f = form();
-  for (const [k] of list) { busy[k] = true; paintSlot(k); }
-  for (const [k, file] of list) {
-    try {
-      const p = await importPhoto(file); f.photos[k] = p;
-      if (p.read) f.v[k] = String(p.read.value); else f.v[k] = '';
-      if (f.auto) { const times = Object.values(f.photos).map(x => x.taken).filter(Boolean); if (times.length) { f.t = Math.max(...times); const i = $('#f-t'); if (i && form() === f) i.value = localISO(f.t); } }
-    } catch (e) { fail(e); }
-    busy[k] = false; if (form() === f) paintSlot(k);
+// chosen: Platz, an dem das Foto aufgenommen wurde. Ohne ihn sucht die App für alle Fotos den Platz.
+async function takePhotos(files, chosen) {
+  const f = form(), here = () => form() === f, say = t => { const el = $('#f-read'); if (el && here()) el.textContent = t; }, got = [];
+  reading++; if (chosen) { busy[chosen] = true; paintSlot(chosen); }
+  for (const [i, file] of files.entries()) {
+    if (!chosen) say(files.length > 1 ? `Foto ${i + 1} von ${files.length} wird gelesen …` : 'Foto wird gelesen …');
+    try { got.push(await importPhoto(file)); } catch (e) { fail(e); }
   }
-  if (form() === f) paintCheck(); keepDraft();
+  const full = SLOTS.map(s => s.key).filter(k => f.photos[k]), times = got.map(p => p.taken).filter(Boolean), now = times.length ? Math.max(...times) : stamp(f);
+  const prev = f.reset ? null : own().filter(r => r.t < now && r.id !== f.id).at(-1), said = [];
+  let to;
+  if (chosen) {
+    const p = got[0], s = SLOTS.find(x => x.key === chosen), at = p?.seen && placeOf(p.seen.meter || s.meter, p.seen.reg || s.reg);
+    to = [at && at !== chosen && !f.photos[at] ? at : chosen];
+    if (p && to[0] !== chosen) said.push(`Auf dem Foto steht ${nameOf(at)}. Es liegt jetzt dort.`);
+  } else to = assign(got.map(p => ({ seen: p.seen, value: p.read?.value, sure: p.read?.sure })), { occupied: got.length > 4 - full.length ? [] : full, prev, now });
+  got.forEach((p, i) => {
+    const k = to[i];
+    if (!k) { const x = p.seen || {}; said.push(x.meter && x.reg ? `${x.meter} ${x.reg} ist doppelt dabei. Ein Foto wurde ausgelassen.` : 'Ein Foto ließ sich nicht zuordnen und wurde ausgelassen.'); return; }
+    f.photos[k] = p; f.v[k] = p.read ? String(p.read.value) : '';
+  });
+  if (f.auto) { const all = Object.values(f.photos).map(x => x.taken).filter(Boolean); if (all.length) { f.t = Math.max(...all); const i = $('#f-t'); if (i && here()) i.value = localISO(f.t); } }
+  reading--; if (chosen) busy[chosen] = false;
+  if (!chosen) say(got.length ? said.join(' ') || (got.length > 1 ? 'Fertig. Bitte Zahlen und Zuordnung prüfen.' : 'Fertig. Bitte Zahl und Zuordnung prüfen.') : '');
+  if (here()) { SLOTS.forEach(s => paintSlot(s.key)); paintCheck(); }
+  if (said.length) toast(said.join(' ')); keepDraft();
 }
 
 async function save() {
   const f = form(), isEdit = f === edit, r = toReading(f);
   const bad = SLOTS.find(s => r[s.key] == null || isNaN(r[s.key]));
-  if (Object.values(busy).some(Boolean)) return toast('Einen Moment, die Fotos werden noch gelesen.');
+  if (reading) return toast('Einen Moment, die Fotos werden noch gelesen.');
   if (bad) { toast(`${bad.meter} ${bad.reg}: Bitte einen Zählerstand eintragen.`); $('#v-' + bad.key)?.focus(); return; }
   if (isNaN(r.pv)) { toast('Der PV-Ertrag ist keine gültige Zahl.'); $('#f-pv')?.focus(); return; }
   if (isNaN(r.heat)) { toast('Die Wärmemenge ist keine gültige Zahl.'); $('#f-heat')?.focus(); return; }
@@ -270,7 +333,7 @@ async function photoDialog(key) {
   $('#pd-ok').onclick = async () => {
     if (dirty && p.quad) await read();
     const to = $('#pd-move').value;
-    if (to !== key) { [f.photos[key], f.photos[to]] = [f.photos[to], f.photos[key]]; [f.v[key], f.v[to]] = [f.v[to], f.v[key]]; if (!f.photos[key]) delete f.photos[key]; }
+    if (to !== key) swapPhotos(key, to);
     dlg.close();
   };
   $('#pd-del').onclick = () => { delete f.photos[key]; dlg.close(); };
@@ -282,19 +345,21 @@ function pageArchive() {
   const ivs = C.intervals(readings);
   return `<div class="head"><h1>Archiv</h1></div><div class="pad" style="max-width:760px;margin:auto">${!readings.length ? '<p>Hier liegen später alle Ablesungen mit Fotos, Zählerständen und Ergebnissen.</p><a class="btn pri" href="#ablesen">Erste Ablesung eintragen</a>' : `
     <p class="mute">${plural(readings.length, 'Ablesung', 'Ablesungen')}, neueste zuerst</p><ul class="list">${[...readings].reverse().map(r => {
-    const iv = ivs.find(i => i.end === r.t), d = iv && C.derive(C.windowSum([iv], iv.start, iv.end));
-    return `<li><a class="entry" href="#ablesung" data-open="${esc(r.id)}"><b>${day(r.t)}${r.demo ? '<span class="tag">Beispiel</span>' : ''}${r.reset ? '<span class="tag">Neustart</span>' : ''}</b>${d ? `<span class="r" style="grid-row:span 2">${kwh(d.wp)}<small>${esc(settings.wp)}</small></span>` : '<span class="r" style="grid-row:span 2"><small>Startstand</small></span>'}<small>Z1 ${num(r.z1b)} / ${num(r.z1l)} · Z2 ${num(r.z2b)} / ${num(r.z2l)}${r.note ? ' · ' + esc(r.note) : ''}</small></a></li>`;
+    const iv = ivs.find(i => i.end === r.t), d = iv ? C.derive(C.windowSum([iv], iv.start, iv.end)) : fromZero(r);
+    return `<li><a class="entry" href="#ablesung" data-open="${esc(r.id)}"><b>${day(r.t)}${r.demo ? '<span class="tag">Beispiel</span>' : ''}${r.reset ? '<span class="tag">Neustart</span>' : ''}</b>${d ? `<span class="r" style="grid-row:span 2">${kwh(d.wp)}<small>${esc(settings.wp)}${iv ? '' : ' seit Einbau'}</small></span>` : '<span class="r" style="grid-row:span 2"><small>Startstand</small></span>'}<small>Z1 ${num(r.z1b)} / ${num(r.z1l)} · Z2 ${num(r.z2b)} / ${num(r.z2l)}${r.note ? ' · ' + esc(r.note) : ''}</small></a></li>`;
   }).join('')}</ul>`}</div>`;
 }
+// Ergebnis der ersten Ablesung, gerechnet ab dem Einbau. Nur sinnvoll, wenn davor nichts erfasst ist.
+const fromZero = r => r === readings[0] && !r.demo && !hasStart() && !C.zeroConflict(r) ? C.sinceZero(r, settings.sameStart) : null;
 let shown = {};
 function pageReading() {
   const r = readings.find(x => x.id === current); if (!r) return pageArchive();
-  const iv = C.intervals(readings).find(i => i.end === r.t), d = iv && C.derive(C.windowSum([iv], iv.start, iv.end)), c = iv && tariffs.length ? C.costs([iv], tariffs, iv.start, iv.end) : null;
+  const iv = C.intervals(readings).find(i => i.end === r.t), d = iv ? C.derive(C.windowSum([iv], iv.start, iv.end)) : fromZero(r), c = iv && tariffs.length ? C.costs([iv], tariffs, iv.start, iv.end) : null;
   shown = {};
   Promise.all(SLOTS.map(async s => { const p = await db.get('photos', `${r.id}:${s.key}`); if (!p) return; shown[s.key] = p; const el = $('#shot-' + s.key); if (el && current === r.id) el.innerHTML = `<button data-do="view" data-k="${s.key}" aria-label="Foto ${s.meter} ${s.reg} groß ansehen"><img alt="" src="${esc(p.crop || urlOf(p))}"></button>`; })).catch(fail);
   return `<div class="head"><a class="back" href="#archiv">Zurück zum Archiv</a><h1>${day(r.t)}</h1><p class="mute" style="margin:4px 0 0">${clock(r.t)} Uhr${r.note ? ', ' + esc(r.note) : ''}</p></div>
     <div class="sect" style="padding-top:12px"><h2>Eingabe</h2><div class="reads">${SLOTS.map(s => `<figure><figcaption>${s.meter} ${s.reg} ${s.name}</figcaption>${lcdRow(r[s.key], `${s.meter} ${s.reg}`)}<div id="shot-${s.key}"></div></figure>`).join('')}</div>${r.pv != null || r.heat != null ? `<dl>${r.pv != null ? row('PV-Ertrag gesamt', kwh(r.pv)) : ''}${r.heat != null ? row('Wärmemenge gesamt', kwh(r.heat)) : ''}</dl>` : ''}</div>
-    <div class="sect"><h2>Ergebnis</h2>${d ? `<p class="mute">Seit ${day(iv.start)}, ${plural(d.days, 'Tag', 'Tage')}</p><dl>${row(esc(settings.wp), kwh(d.wp), 'sum')}${row('davon aus dem Netz', kwh(d.wpGrid))}${row('davon aus PV', kwh(d.wpPv))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${d.pv != null ? row('PV-Ertrag', kwh(d.pv)) + row('Haushalt gesamt', kwh(d.house)) : ''}${d.cop != null ? row('Erzeugte Wärme', kwh(d.heat)) + row('Arbeitszahl', num(d.cop, 1)) : ''}</dl>${c ? `<h3 style="margin:18px 0 10px">Kosten</h3>${costRows(c)}` : ''}` : `<p>${r.reset ? 'Neuer Startstand. Ab hier wird neu gerechnet.' : 'Das ist die erste Ablesung. Sie dient als Startwert.'}</p>`}</div>
+    <div class="sect"><h2>Ergebnis</h2>${d ? `<p class="mute">${iv ? `Seit ${day(iv.start)}, ${plural(d.days, 'Tag', 'Tage')}` : 'Seit Einbau der Zähler, gerechnet ab 0 kWh'}</p><dl>${row(esc(settings.wp), kwh(d.wp), 'sum')}${row('davon aus dem Netz', kwh(d.wpGrid))}${row('davon aus PV', kwh(d.wpPv))}${row('Haushalt aus dem Netz', kwh(d.houseGrid))}${row('Netzbezug gesamt', kwh(d.gridIn))}${row('Einspeisung ins Netz', kwh(d.gridOut))}${d.pv != null ? row('PV-Ertrag', kwh(d.pv)) + row('Haushalt gesamt', kwh(d.house)) : ''}${d.cop != null ? row('Erzeugte Wärme', kwh(d.heat)) + row('Arbeitszahl', num(d.cop, 1)) : ''}</dl>${c ? `<h3 style="margin:18px 0 10px">Kosten</h3>${costRows(c)}` : ''}` : `<p>${r.reset ? 'Neuer Startstand. Ab hier wird neu gerechnet.' : 'Das ist der Startwert für alle weiteren Ablesungen.'}</p>`}</div>
     <div class="sect"><div class="row">${r.demo ? '' : '<button data-do="edit">Bearbeiten</button>'}<button class="bad" data-do="delete">Löschen</button></div></div>`;
 }
 async function startEdit() {
@@ -309,7 +374,7 @@ const isDemo = () => readings.some(r => r.demo);
 const ctx = () => ({ ivs: C.intervals(readings), tariffs, wp: settings.wp, cmpMonths, demo: isDemo(), x: isDemo() ? { ...demoX(readings), ...settings.x } : settings.x });
 function pageAnalysis() {
   if (C.intervals(readings).length) return `<div class="ana">${A.page(ctx())}</div>`;
-  return `<div class="head"><h1>Analyse</h1></div><div class="pad" style="max-width:760px;margin:auto"><p>Hier siehst du später, was deine PV bringt, ob sich dein Wärmepumpentarif lohnt, welcher Abschlag passt und wie gut die Wärmepumpe arbeitet. Dafür braucht die App zwei Ablesungen.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a></div>`;
+  return `<div class="head"><h1>Analyse</h1></div><div class="pad" style="max-width:760px;margin:auto"><p>Hier siehst du später, was deine PV bringt, ob sich dein Wärmepumpentarif lohnt, welcher Abschlag passt und wie gut die Wärmepumpe arbeitet. ${readings.length ? hasStart() ? 'Der Startstand ist gespeichert. Es fehlt nur noch deine nächste Ablesung.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a>' : 'Dafür fehlt nur noch das Einbaudatum deiner Zähler oder eine zweite Ablesung.</p>' + startForm() : 'Dafür braucht die App deine erste Ablesung.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a>'}</div>`;
 }
 async function saveX(i) {
   const k = i.dataset.temp ? null : i.id.slice(2), raw = i.value.trim(); let v;
@@ -331,7 +396,7 @@ function pageMore() {
       <p class="mute">Letzte Sicherung: ${settings.lastBackup ? day(settings.lastBackup) : 'noch keine'}</p><div class="row" id="backup"><button class="pri" data-do="backup" ${own().length ? '' : 'disabled'}>Sicherung erstellen</button><div><input type="file" id="restore" accept=".zip,application/zip"><label for="restore" class="btn">Sicherung einlesen</label></div></div>`}</div>
     <div class="sect"><h2>Bezeichnungen</h2><div class="stack"><label><span>Gerät zwischen Z1 und Z2</span><input id="s-wp" maxlength="30" autocomplete="off" value="${esc(settings.wp)}"></label><div class="two"><label><span>Zusatz für Z1</span><input id="s-z1" maxlength="16" autocomplete="off" placeholder="am Netz" value="${esc(settings.z1)}"></label><label><span>Zusatz für Z2</span><input id="s-z2" maxlength="16" autocomplete="off" placeholder="Haushalt" value="${esc(settings.z2)}"></label></div></div></div>
     ${install}
-    <div class="sect"><h2>So wird gerechnet</h2><p>Grundlage ist das Messkonzept „Übereinspeisung mit Kaskadenmessung (MK C3)“. Gerechnet wird mit dem Unterschied zwischen zwei Ablesungen.</p>
+    <div class="sect"><h2>So wird gerechnet</h2><p>Grundlage ist das Messkonzept „Übereinspeisung mit Kaskadenmessung (MK C3)“. Gerechnet wird mit dem Unterschied zwischen zwei Ablesungen. Gibt es erst eine, rechnet die App ab 0 kWh, also ab dem Einbau der Zähler.</p>
       <dl>${row(`${esc(settings.wp)} aus dem Netz`, 'Z1 1.8.0 − Z2 1.8.0')}${row(`${esc(settings.wp)} aus PV`, 'Z2 2.8.0 − Z1 2.8.0')}${row('Haushalt aus dem Netz', 'Z2 1.8.0')}${row('Haushalt aus PV', 'Ertrag − Z2 2.8.0')}${row('Selbst verbraucht', 'Ertrag − Z1 2.8.0')}${row('Arbeitszahl', 'Wärme ÷ Strom')}</dl>
       <p><small>Die Zähler zeigen ganze kWh. Ein Ergebnis kann deshalb um wenige kWh abweichen. Hast du einen Batteriespeicher, stecken seine Verluste im Haushaltsverbrauch. Verbindlich ist immer die Abrechnung deines Netzbetreibers und Stromanbieters.</small></p></div>
     <div class="sect"><h2>Speicher</h2><p id="space">${db.persistent ? 'Die Daten liegen in dieser App auf deinem Gerät.' : 'Dieser Browser erlaubt gerade kein dauerhaftes Speichern. Eingaben gehen beim Schließen verloren.'}</p><button class="bad" data-do="wipe">Alle Daten löschen</button><p style="margin-top:16px"><small>Version ${VERSION}</small></p></div>`;
@@ -409,6 +474,7 @@ const actions = {
   period: b => { const [a, z] = windowOf(period); period = b.dataset.v === 'own' ? { mode: 'own', from: readings.filter(r => r.t <= a).at(-1)?.id, to: readings.find(r => r.t >= z)?.id } : { mode: b.dataset.v }; render(true); view.querySelector(`[data-v=${b.dataset.v}]`)?.focus({ preventScroll: true }); },
   'demo-on': async () => { const d = demoData(); await db.write([...d.readings.map(r => ['readings', r.id, r]), ...(tariffs.length ? [] : d.tariffs.map(t => ['tariffs', t.id, t]))]); period = { mode: 'last' }; await load(); render(); },
   'demo-off': async () => { await db.write(demoOff()); await load(); render(); },
+  move: b => { swapPhotos(b.dataset.k, b.dataset.to); SLOTS.forEach(s => paintSlot(s.key)); paintCheck(); keepDraft(); $('#v-' + b.dataset.to)?.closest('.slot').scrollIntoView({ block: 'nearest' }); },
   save, photo: b => photoDialog(b.dataset.k), edit: startEdit, backup, tariff: () => tariffDialog(),
   discard: async () => { if (await ask('Eingaben verwerfen?', 'Alle Fotos und Zahlen dieser unfertigen Ablesung werden gelöscht.', 'Verwerfen', true)) { clearTimeout(saveTimer); draft = null; await db.put('kv', 'draft', undefined); render(); } },
   jump: b => { $('#a-' + b.dataset.k).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
@@ -435,17 +501,27 @@ view.addEventListener('change', e => {
   if (i.id === 'p-from' || i.id === 'p-to') { period[i.id.slice(2)] = i.value; render(true); $('#' + i.id)?.focus({ preventScroll: true }); }
   else if (i.id.startsWith('x-') || i.dataset.temp) saveX(i).catch(fail);
   else if (i.id === 'multi' && i.files.length) {
-    const files = [...i.files], free = SLOTS.filter(s => !form().photos[s.key]).map(s => s.key), keys = free.length >= files.length ? free : SLOTS.map(s => s.key);
+    const files = [...i.files]; i.value = '';
+    if (reading) return toast('Einen Moment, die Fotos werden noch gelesen.');
     if (files.length > 4) toast('Es passen vier Fotos. Die übrigen wurden ausgelassen.');
-    takePhotos(files.slice(0, 4).map((f, n) => [keys[n], f])); i.value = '';
-  } else if (i.classList.contains('one') && i.files[0]) { const f = i.files[0]; takePhotos([[i.dataset.k, f]]); }
+    takePhotos(files.slice(0, 4)).catch(fail);
+  } else if (i.classList.contains('one') && i.files[0]) takePhotos([i.files[0]], i.dataset.k).catch(fail);
+  else if (i.id === 'zero-same') { settings.sameStart = i.checked; db.put('kv', 'settings', settings).then(() => { if (!C.intervals(readings).length) { const d = $('#zero-date').value; render(true); $('#zero-date').value = d; $('#zero-same')?.focus({ preventScroll: true }); } }).catch(fail); }
   else if (i.id === 'restore' && i.files[0]) { const f = i.files[0]; i.value = ''; restore(f).catch(fail); }
   else if (/^s-(wp|z1|z2)$/.test(i.id)) { const k = i.id.slice(2); settings[k] = i.value.trim() || (k === 'wp' ? 'Wärmepumpe' : ''); db.put('kv', 'settings', settings).then(() => toast('Gespeichert')).catch(fail); }
 });
 view.addEventListener('submit', async e => {
   if (e.target.id !== 'zero') return; e.preventDefault();
-  const t = C.dayStart($('#zero-date').value); if (!(t < readings[0].t)) return toast('Das Einbaudatum muss vor der ersten Ablesung liegen.');
-  try { const id = uid(); await db.put('readings', id, { id, t, z1b: 0, z1l: 0, z2b: 0, z2l: 0, pv: null, note: 'Zählereinbau', reset: false }); await load(); render(); } catch (x) { fail(x); }
+  const first = readings[0], t = C.dayStart($('#zero-date').value), v = {}, same = $('#zero-same')?.checked;
+  if (!(t < first.t)) return toast('Das Einbaudatum muss vor der ersten Ablesung liegen.');
+  for (const x of SLOTS) {
+    const el = $('#zero-' + x.key), n = C.parseNum(el.value) ?? 0;
+    if (isNaN(n) || n > first[x.key]) { el.closest('details').open = true; el.focus(); return toast(isNaN(n) ? 'Das ist keine gültige Zahl.' : `${x.meter} ${x.reg}: Der Anfangsstand ist größer als deine erste Ablesung.`); }
+    v[x.key] = n;
+  }
+  const id = uid(), start = { id, t, ...v, pv: same && first.pv != null ? 0 : null, heat: same && first.heat != null ? 0 : null, note: START, reset: false }, bad = C.zeroConflict({ z1b: first.z1b - v.z1b, z1l: first.z1l - v.z1l, z2b: first.z2b - v.z2b, z2l: first.z2l - v.z2l });
+  if (bad && !await ask('Trotzdem ab Einbau rechnen?', 'Mit diesen Anfangsständen käme ein negativer Verbrauch heraus. Prüfe, ob Z1 und Z2 vertauscht sind.', 'Trotzdem')) return;
+  try { await db.write([['readings', id, start], ...(first.reset ? [['readings', first.id, { ...first, reset: false }]] : [])]); await load(); render(); toast('Gespeichert'); } catch (x) { fail(x); }
 });
 
 /* ---------- Start ---------- */

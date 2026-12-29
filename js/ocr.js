@@ -8,10 +8,10 @@
 // DOM aus, damit sie sich in Node testen lassen.
 
 // Lage der obersten Ziffernzeile, als Anteil der Displaygröße (EMH eBZD).
-const LAYOUT = { x0: 0.247, pitch: 0.0806, digitW: 0.054, y0: 0.08, digitH: 0.366, count: 6, slant: 0.09 };
+export const LAYOUT = { x0: 0.247, pitch: 0.0806, digitW: 0.054, y0: 0.08, digitH: 0.366, count: 6, slant: 0.09 };
 export const WARP_W = 620, WARP_H = 206;
 
-const SEG = { // a oben, b rechts oben, c rechts unten, d unten, e links unten, f links oben, g Mitte
+export const SEG = { // a oben, b rechts oben, c rechts unten, d unten, e links unten, f links oben, g Mitte
   0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg',
   5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg',
 };
@@ -36,7 +36,7 @@ function shrink(img, maxSide) {
   return { w, h, d, f };
 }
 
-function boxBlur(img, r) {
+export function boxBlur(img, r) {
   const { w, h, d } = img, S = new Float64Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) {
     let row = 0;
@@ -121,7 +121,7 @@ export function warp(img, quad, W = WARP_W, H = WARP_H) {
 // Spiegelungen und ungleiches Licht ausgleichen: jedes Pixel gegen seinen
 // Hintergrund. Der Hintergrund ist das Mittel der helleren Pixel ringsum, damit
 // dunkle Ziffern ihn nicht herunterziehen.
-function inkMap(img) {
+export function inkMap(img) {
   const { w, h } = img, s = boxBlur(img, 1), r = Math.round(h * 0.1), n = w * h;
   let bg = boxBlur(s, r).d;
   for (let k = 0; k < 2; k++) {
@@ -137,7 +137,7 @@ function inkMap(img) {
 
 // Musterziffern mit etwas leerem Rand, denn der Rand unterscheidet 1 von 7 und 3 von 8.
 const PAD = 0.16;
-const TEMPLATES = Array.from({ length: 10 }, (_, n) => {
+export const TEMPLATES = Array.from({ length: 10 }, (_, n) => {
   const S = 6, W = CW * S, H = CH * S, on = SEG[n], hi = new Float32Array(W * H);
   const px = W * PAD / (1 + 2 * PAD), py = H * PAD * 0.4 / (1 + 0.8 * PAD), w = W - 2 * px, h = H - 2 * py, t = w * 0.26, m = h / 2, g = t * 0.2;
   const put = (x0, y0, x1, y1) => { for (let y = Math.round(py + y0); y < Math.round(py + y1); y++) for (let x = Math.round(px + x0); x < Math.round(px + x1); x++) hi[y * W + x] = 1; };
@@ -153,7 +153,7 @@ const TEMPLATES = Array.from({ length: 10 }, (_, n) => {
   return normalise(boxBlur({ w: CW, h: CH, d: lo }, 1).d);
 });
 
-function normalise(a) {
+export function normalise(a) {
   let m = 0, s = 0;
   for (const v of a) m += v; m /= a.length;
   for (const v of a) s += (v - m) ** 2; s = Math.sqrt(s) || 1;
@@ -162,7 +162,7 @@ function normalise(a) {
   return o;
 }
 
-function cell(ink, x, y, w, h, slant) {
+export function cell(ink, x, y, w, h, slant) {
   const o = new Float32Array(CW * CH);
   for (let j = 0; j < CH; j++) for (let i = 0; i < CW; i++) {
     const v = (j + 0.5) / CH * (1 + 0.8 * PAD) - 0.4 * PAD, r = (i + 0.5) / CW * (1 + 2 * PAD) - PAD;
@@ -220,7 +220,7 @@ const SEG_AREA = { // [x0, y0, x1, y1] im Ziffernfeld 0–1: Segment, dann die z
   e: [[.04, .6, .2, .84], [-.18, .6, -.08, .84], [.38, .62, .62, .82]],
   c: [[.8, .6, .96, .84], [.38, .62, .62, .82], [1.08, .6, 1.18, .84]],
 };
-function segments(ink, x, y, w, h, slant) {
+export function segments(ink, x, y, w, h, slant) {
   const mean = ([x0, y0, x1, y1]) => {
     let s = 0, n = 0;
     for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) {

@@ -72,6 +72,20 @@ export function derive(s) {
   return r;
 }
 
+// Schon die erste Ablesung sagt etwas aus: Zähler beginnen beim Einbau bei 0, ihr Stand ist also
+// der Verbrauch seit dem Einbau. withExtras: Auch PV-Ertrag und Wärmemenge zählen ab diesem Tag.
+export function sinceZero(r, withExtras) {
+  const pv = withExtras && r.pv != null && r.pv >= r.z2l - TOLERANCE ? r.pv : null;
+  return derive({ days: 0, ...Object.fromEntries(KEYS.map(k => [k, r[k]])), pv, heat: withExtras ? r.heat ?? null : null });
+}
+// Passt der Stand dazu, dass beide Zähler gleichzeitig bei 0 begonnen haben?
+export function zeroConflict(r) {
+  const has = (...k) => k.every(x => r[x] != null && !isNaN(r[x])), n = v => v.toLocaleString('de-DE');
+  if (has('z1b', 'z2b') && r.z1b < r.z2b - TOLERANCE) return `Z1 1.8.0 (${n(r.z1b)}) ist kleiner als Z2 1.8.0 (${n(r.z2b)}).`;
+  if (has('z1l', 'z2l') && r.z2l < r.z1l - TOLERANCE) return `Z2 2.8.0 (${n(r.z2l)}) ist kleiner als Z1 2.8.0 (${n(r.z1l)}).`;
+  return null;
+}
+
 export const dayStart = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 
 // Kosten mit den jeweils gültigen Preisen. Ein Preiswechsel mitten im Zeitraum teilt ihn.

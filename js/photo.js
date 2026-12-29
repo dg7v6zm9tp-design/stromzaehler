@@ -1,5 +1,6 @@
 // Foto laden, verkleinern, Aufnahmezeit lesen, Zählerstand erkennen.
 import { toGray, readMeter } from './ocr.js';
+import { identify } from './label.js';
 
 export function exifTime(buf) {
   try {
@@ -35,10 +36,13 @@ function draw(img, max) {
 }
 const pause = () => new Promise(r => setTimeout(r, 30)); // Oberfläche zeichnen lassen
 
-function recognise(c, quad) {
-  const { width: w, height: h } = c, r = readMeter(toGray(c.getContext('2d').getImageData(0, 0, w, h).data, w, h), quad);
-  if (!r) return { quad: null, read: null, crop: null };
-  return { quad: r.quad.map(p => [p[0] / w, p[1] / h]), read: r.usable ? { text: r.text, value: r.value, sure: r.sure } : null, crop: cropUrl(r.warped) };
+const gray = c => toGray(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+// fine: dasselbe Foto in höherer Auflösung, für den Aufkleber und die kleine Registeranzeige
+function recognise(c, quad, fine = c) {
+  const { width: w, height: h } = c, r = readMeter(gray(c), quad);
+  if (!r) return { quad: null, read: null, crop: null, seen: null };
+  const f = fine.width / w, seen = r.usable ? identify(gray(fine), r.quad.map(p => [p[0] * f, p[1] * f]), r.fit) : null;
+  return { seen, quad: r.quad.map(p => [p[0] / w, p[1] / h]), read: r.usable ? { text: r.text, value: r.value, sure: r.sure } : null, crop: cropUrl(r.warped) };
 }
 // Entzerrtes, aufgehelltes Display zum Vergleichen
 function cropUrl({ w, h, d }) {
@@ -49,9 +53,9 @@ function cropUrl({ w, h, d }) {
 }
 
 export async function importPhoto(file) {
-  const taken = exifTime(await file.arrayBuffer()), c = draw(await decode(file), 1600);
+  const taken = exifTime(await file.arrayBuffer()), img = await decode(file), c = draw(img, 1600);
   await pause();
-  const r = recognise(c), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
+  const r = recognise(c, null, draw(img, 2600)), blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
   return { bytes: await blob.arrayBuffer(), type: 'image/jpeg', taken, ...r };
 }
 export async function rereadPhoto(photo, quad) {

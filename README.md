@@ -28,6 +28,7 @@ Zählerfotos und Sicherungen gehören nicht ins Repository.
 | `js/calc.js` | Formeln, Kosten, Prognose, Plausibilität |
 | `js/insight.js`, `js/analysis.js` | Auswertungen: PV-Nutzen, Tarif, Abschlag, Vorjahr, Arbeitszahl, Gas/Öl, Wetter, Speicher, § 14a |
 | `js/ocr.js` | Display finden und Ziffern lesen (auf EMH eBZD abgestimmt) |
+| `js/label.js` | Aufkleber Z1/Z2 und Register 1.8.0/2.8.0 erkennen, Fotos zuordnen |
 | `js/photo.js` | Foto verkleinern, Aufnahmezeit lesen |
 | `js/db.js`, `js/zip.js` | lokaler Speicher, Sicherungsdatei |
 | `js/app.js`, `js/draw.js` | Oberfläche, Zeichnungen |
