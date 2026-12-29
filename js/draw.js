@@ -34,25 +34,29 @@ function meter(x, y, name, sub, b, l) {
 const arrow = (x, y, up) => `<path d="M${x - 5} ${y + (up ? 4 : -4)}h10l-5 ${up ? -9 : 9}z" class="ink"/>`;
 
 // d: Ergebnis aus derive() oder null, r: Ablesung am Ende des Zeitraums oder null
+// Bezug minus Einspeisung in Worten
+export const diffText = n => Math.round(n) === 0 ? 'ausgeglichen' : `${kwh(Math.abs(n))} mehr ${n > 0 ? 'Bezug' : 'Einspeisung'}`;
+
 export function flow(d, r, names) {
-  const f = (y, down, up) => d ? `${arrow(122, y, false)}<text x="133" y="${y + 5}"><tspan class="b">${kwh(down)}</tspan> Bezug</text>${arrow(122, y + 21, true)}<text x="133" y="${y + 26}"><tspan class="b">${kwh(up)}</tspan> Einspeisung</text>` : '';
-  const label = d ? `Messkonzept mit Energiemengen: Netzbezug ${kwh(d.gridIn)}, Einspeisung ${kwh(d.gridOut)}, ${names.wp} ${kwh(d.wp)}, Haushalt aus dem Netz ${kwh(d.houseGrid)}` : 'Messkonzept: Netz, Zähler Z1, Wärmepumpe, Zähler Z2, dahinter PV und Haushalt';
+  const e = d ? 24 : 0; // Platz für die Zeile mit der Differenz
+  const f = (y, down, up) => d ? `${arrow(122, y, false)}<text x="133" y="${y + 5}"><tspan class="b">${kwh(down)}</tspan> Bezug</text>${arrow(122, y + 21, true)}<text x="133" y="${y + 26}"><tspan class="b">${kwh(up)}</tspan> Einspeisung</text><text x="122" y="${y + 48}" text-anchor="middle" class="b">=</text><text x="133" y="${y + 48}" class="b">${diffText(down - up)}</text>` : '';
+  const label = d ? `Messkonzept mit Energiemengen: Netzbezug ${kwh(d.gridIn)}, Einspeisung ${kwh(d.gridOut)}, Differenz an Z1 ${diffText(d.net1)}, Differenz an Z2 ${diffText(d.net2)}, ${names.wp} ${kwh(d.wp)}, Haushalt aus dem Netz ${kwh(d.houseGrid)}` : 'Messkonzept: Netz, Zähler Z1, Wärmepumpe, Zähler Z2, dahinter PV und Haushalt';
   const wp = names.wp.length > 14 ? names.wp.slice(0, 13) + '…' : names.wp;
-  return `<svg class="flow" viewBox="0 0 372 474" role="img" aria-label="${esc(label)}">
-    <path class="wire" d="M110 14V80M110 172V256M110 192H246M110 348V366M56 392V366H276V392"/>
+  return `<svg class="flow" viewBox="0 0 372 ${474 + 2 * e}" role="img" aria-label="${esc(label)}">
+    <path class="wire" d="M110 14V${80 + e}M110 ${172 + e}V${256 + 2 * e}M110 ${192 + e}H246M110 ${348 + 2 * e}V${366 + 2 * e}M56 ${392 + 2 * e}V${366 + 2 * e}H276V${392 + 2 * e}"/>
     <path class="bus" d="M58 14H162"/><text x="172" y="19" class="b">Netz</text>
     ${f(38, d?.gridIn, d?.gridOut)}
-    ${meter(7, 80, 'Z1', names.z1 || 'am Netz', r?.z1b, r?.z1l)}
-    <circle cx="110" cy="192" r="5" class="ink"/>
-    <g transform="translate(246 100)"><rect width="120" height="112" rx="7" class="dark"/>
+    ${meter(7, 80 + e, 'Z1', names.z1 || 'am Netz', r?.z1b, r?.z1l)}
+    <circle cx="110" cy="${192 + e}" r="5" class="ink"/>
+    <g transform="translate(246 ${100 + e})"><rect width="120" height="112" rx="7" class="dark"/>
       <text x="13" y="24" class="inv">${esc(wp)}</text>
       ${d ? `<text x="13" y="54" class="inv big">${num(d.wp)}</text><text x="13" y="71" class="inv">kWh</text><text x="13" y="92" class="inv">${num(d.wpGrid)} Netz</text><text x="13" y="107" class="inv">${num(d.wpPv)} PV</text>` : `<circle cx="60" cy="68" r="25" class="fan"/><path class="fan" d="M60 68c-2-12 4-19 12-18M60 68c11-5 19 0 20 9M60 68c9 8 8 17 0 22M60 68c-5 11-14 13-21 8M60 68c-12 0-17-8-14-16"/>`}</g>
-    ${d ? f(220, d.z2In, d.z2Out) : ''}
-    ${meter(7, 256, 'Z2', names.z2 || 'Haushalt', r?.z2b, r?.z2l)}
-    <circle cx="110" cy="366" r="5" class="ink"/>
-    <g transform="translate(12 392)"><path class="dark" d="M12 0H88L76 42H0Z"/><path class="grid" d="M9 10.5H85M6 21H82M3 31.5H79M31 0L19 42M50 0L38 42M69 0L57 42"/>
+    ${d ? f(220 + e, d.z2In, d.z2Out) : ''}
+    ${meter(7, 256 + 2 * e, 'Z2', names.z2 || 'Haushalt', r?.z2b, r?.z2l)}
+    <circle cx="110" cy="${366 + 2 * e}" r="5" class="ink"/>
+    <g transform="translate(12 ${392 + 2 * e})"><path class="dark" d="M12 0H88L76 42H0Z"/><path class="grid" d="M9 10.5H85M6 21H82M3 31.5H79M31 0L19 42M50 0L38 42M69 0L57 42"/>
       <text x="0" y="60" class="b">PV-Anlage</text><text x="0" y="77">${d ? d.pv != null ? kwh(d.pv) + ' Ertrag' : 'Ertrag nicht erfasst' : ''}</text></g>
-    <g transform="translate(236 386)"><path class="case" d="M8 20V48H72V20"/><path class="dark" d="M40 -6L-4 25H84Z"/><rect x="34" y="31" width="12" height="17" class="dark"/>
+    <g transform="translate(236 ${386 + 2 * e})"><path class="case" d="M8 20V48H72V20"/><path class="dark" d="M40 -6L-4 25H84Z"/><rect x="34" y="31" width="12" height="17" class="dark"/>
       <text x="0" y="66" class="b">Haushalt</text><text x="0" y="83">${d ? d.house != null ? kwh(d.house) + ' gesamt' : kwh(d.houseGrid) + ' Netz' : ''}</text></g></svg>`;
 }
 

@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import * as C from './calc.js';
 import { SLOTS } from './calc.js';
-import { esc, num, kwh, flow, lcdRow, columns, legend, SERIES, monthName } from './draw.js';
+import { esc, num, kwh, diffText, flow, lcdRow, columns, legend, SERIES, monthName } from './draw.js';
 import { importPhoto, rereadPhoto } from './photo.js';
 import { assign, placeOf } from './label.js';
 import { makeZip, readZip } from './zip.js';
@@ -9,7 +9,7 @@ import { anomalies } from './insight.js';
 import { demoData, DEMO_VERSION, demoX } from './demo.js';
 import * as A from './analysis.js';
 
-export const VERSION = '1.4';
+export const VERSION = '1.5';
 const $ = s => document.querySelector(s), view = $('#view'), dlg = $('#dlg');
 const PREVIEW = !!window.claude || /(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -138,7 +138,6 @@ function costRows(c) {
     ${c.missingDays > 0.5 ? `<p><small>Für ${plural(c.missingDays, 'Tag', 'Tage')} ist kein Preis hinterlegt. Diese Tage fehlen in den Kosten.</small></p>` : ''}`;
 }
 // Bezug und Einspeisung je Zähler gegeneinander gerechnet
-const diffText = n => Math.round(n) === 0 ? 'ausgeglichen' : `${kwh(Math.abs(n))} mehr ${n > 0 ? 'Bezug' : 'Einspeisung'}`;
 function meterSection(d) {
   const one = (m, extra, a, b, n) => `<h3 style="margin:16px 0 4px">${m} ${esc(extra)}</h3><dl>${row('Bezug (1.8.0)', kwh(a))}${row('Einspeisung (2.8.0)', kwh(b))}${row('Differenz', diffText(n), 'sum')}</dl>`;
   return `<div class="sect"><h2>Differenz je Zähler</h2>${one('Z1', settings.z1 || 'am Netz', d.gridIn, d.gridOut, d.net1)}${one('Z2', settings.z2 || 'Haushalt', d.z2In, d.z2Out, d.net2)}
