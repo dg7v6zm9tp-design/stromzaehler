@@ -3,7 +3,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import { 
 const SEG = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
 function photo(text, { angle = 0, lcd = 95, ink = 0.45, reg = '' } = {}) {
   const w = 1000, h = 700, d = new Float32Array(w * h).fill(200), W = 420, H = 140, co = Math.cos(angle), si = Math.sin(angle);
-  const dark = (u, v) => line(text, u, v, 0.247, 0.0806, 0.054, 0.08, 0.366) || line(reg, u, v, 0.043, 0.0462, 0.0328, 0.221, 0.193); // u, v im Display 0–1
+  const dark = (u, v) => line(text, u, v, 0.247, 0.0806, 0.054, 0.08, 0.366) || line(reg, u, v, 0.0366, 0.0485, 0.028, 0.216, 0.193); // u, v im Display 0–1
   const line = (t, u, v, x0, pitch, cw, y0, ch) => {
     const y = (v - y0) / ch; if (y < 0 || y > 1) return false;
     for (let i = 0; i < t.length; i++) {

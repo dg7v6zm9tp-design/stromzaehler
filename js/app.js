@@ -9,7 +9,7 @@ import { anomalies } from './insight.js';
 import { demoData, DEMO_VERSION, demoX } from './demo.js';
 import * as A from './analysis.js';
 
-export const VERSION = '1.2';
+export const VERSION = '1.3';
 const $ = s => document.querySelector(s), view = $('#view'), dlg = $('#dlg');
 const PREVIEW = !!window.claude || /(^|\.)claude(usercontent)?\.(ai|com)$/.test(location.hostname);
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent), INSTALLED = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -25,6 +25,7 @@ const plural = (n, a, b) => `${num(n)} ${Math.round(n) === 1 ? a : b}`;
 
 let readings = [], tariffs = [], settings = { wp: 'Wärmepumpe', z1: '', z2: '', lastBackup: 0, x: {} };
 let cmpMonths = 12;
+let waiting = null, applyUpdate = null; // bereitliegende neue Version
 let draft = null, edit = null, current = null, period = { mode: 'last', from: null, to: null };
 
 /* ---------- Kleine Helfer für die Oberfläche ---------- */
@@ -53,8 +54,27 @@ function windowOf(p) {
   const ivs = C.intervals(readings); return ivs.length ? [ivs.at(-1).start, ivs.at(-1).end] : [last.t, last.t];
 }
 
+// Die angefangene Ablesung: Was fehlt noch, und was kommt schon heraus?
+const valid = v => v != null && !isNaN(v);
+const missing = r => SLOTS.filter(s => !valid(r[s.key])).map(s => `${s.meter} ${s.reg}`);
+const list = a => a.length > 1 ? `${a.slice(0, -1).join(', ')} und ${a.at(-1)}` : a[0];
+const started = () => draft && (Object.keys(draft.photos).length || SLOTS.some(s => draft.v[s.key].trim())) ? toReading(draft) : null;
+function draftNote(r) {
+  const m = missing(r);
+  return m.length ? `<div class="warnbox"><p><strong>Deine Ablesung ist noch nicht vollständig.</strong> Es fehlt ${list(m)}.</p><p><a class="btn" href="#ablesen">Ablesung ergänzen</a></p></div>`
+    : `<div class="warnbox"><p><strong>Noch nicht gespeichert.</strong> Vergleiche die Zahlen mit deinen Fotos und speichere dann.</p><p><a class="btn" href="#ablesen">Prüfen und speichern</a></p></div>`;
+}
+function updateNote() { return waiting ? '<div class="note"><p><strong>Eine neue Version ist da.</strong> Deine Daten bleiben erhalten.</p><button data-do="update">Jetzt aktualisieren</button></div>' : ''; }
+const topBox = h => h ? `<div class="sect" style="padding-bottom:0">${h}</div>` : '';
+
 function pageOverview() {
-  if (!readings.length) return pageEmpty();
+  const dr = started();
+  if (dr && !own().length && !missing(dr).length) { // erste Ablesung, noch ungespeichert: Ergebnis trotzdem zeigen
+    const clash = C.zeroConflict(dr), d = clash ? null : C.sinceZero(dr, settings.sameStart);
+    return `<div class="over"><section class="seal"><div class="in"><h1>Stromzähler</h1><p class="when">Seit Einbau der Zähler, Stand vom ${day(dr.t)}</p>${flow(d, dr, settings)}</div></section>
+      <div class="rest">${topBox(updateNote() + draftNote(dr))}${firstOnly(dr, d, clash, true)}</div></div>`;
+  }
+  if (!readings.length) return pageEmpty(dr);
   const ivs = C.intervals(readings), [a, b] = windowOf(period), end = [...readings].reverse().find(r => r.t <= b);
   const s = C.windowSum(ivs, a, b), one = !s.days, clash = one && C.zeroConflict(end), d = one ? (clash || hasStart() ? null : C.sinceZero(end, settings.sameStart)) : C.derive(s);
   const demo = readings.some(r => r.demo) ? `<div class="note"><p><strong>Das sind Beispieldaten.</strong> Sie verschwinden, sobald du deine erste eigene Ablesung speicherst.</p><button class="link" data-do="demo-off">Beispiel jetzt entfernen</button></div>` : '';
@@ -65,20 +85,24 @@ function pageOverview() {
     ${readings.length > 1 ? `<div class="seg" role="group" aria-label="Zeitraum">${seg.map(([k, n]) => `<button data-do="period" data-v="${k}" aria-pressed="${period.mode === k}">${n}</button>`).join('')}</div>` : ''}
     ${period.mode === 'own' && readings.length > 1 ? `<div class="range">${pick('from')}${pick('to')}</div>` : ''}
     ${flow(d, end, settings)}</div></section>
-    <div class="rest">${demo ? `<div class="sect" style="padding-bottom:0">${demo}</div>` : ''}${one ? firstOnly(end, d, clash) : results(ivs, d, a, b) + yearSection(ivs) + laterStart()}</div></div>`;
+    <div class="rest">${topBox(updateNote() + (dr ? draftNote(dr) : '') + demo)}${one ? firstOnly(end, d, clash) : results(ivs, d, a, b) + yearSection(ivs) + laterStart()}</div></div>`;
 }
 
-function pageEmpty() {
+function pageEmpty(dr) {
   const hint = IOS && !INSTALLED && !PREVIEW ? `<div class="warnbox"><p><strong>Erst installieren, dann eintragen.</strong> Tippe in Safari auf „Teilen“ und „Zum Home-Bildschirm“. Die installierte App hat einen eigenen Speicher und übernimmt nichts, was du hier im Browser einträgst.</p></div>` : '';
   return `<div class="over"><section class="seal"><div class="in"><h1>Stromzähler</h1><p class="when">Z1 und Z2 ablesen, der Rest wird berechnet.</p>${flow(null, null, settings)}</div></section>
-    <div class="rest"><div class="sect">${hint}<h2>Noch keine Ablesung</h2><p>Fotografiere an beiden Zählern die Werte 1.8.0 und 2.8.0, jeweils mit dem Aufkleber Z1 oder Z2 im Bild. Die App liest die Zahlen aus und ordnet die Fotos zu, du prüfst sie und speicherst. Ergebnisse siehst du schon nach der ersten Ablesung.</p>
-    <div class="row"><a class="btn pri" href="#ablesen">Erste Ablesung eintragen</a><button data-do="demo-on">Beispiel ansehen</button></div></div></div></div>`;
+    <div class="rest">${topBox(updateNote() + (dr ? draftNote(dr) : ''))}<div class="sect">${hint}<h2>${dr ? 'So geht es weiter' : 'Noch keine Ablesung'}</h2><p>Fotografiere an beiden Zählern die Werte 1.8.0 und 2.8.0, jeweils mit dem Aufkleber Z1 oder Z2 im Bild. Die App liest die Zahlen aus und ordnet die Fotos zu, du prüfst sie und speicherst. Ergebnisse siehst du schon nach der ersten Ablesung.</p>
+    <div class="row"><a class="btn pri" href="#ablesen">${dr ? 'Ablesung ergänzen' : 'Erste Ablesung eintragen'}</a><button data-do="demo-on">Beispiel ansehen</button></div></div></div></div>`;
 }
 
 // Eine einzige Ablesung: Die Zähler haben beim Einbau bei 0 begonnen, also ist ihr Stand der Verbrauch seitdem.
-function firstOnly(r, d, clash) {
-  if (hasStart()) return `<div class="sect"><h2>Startstand gespeichert</h2><p>Ab ${day(r.t)} wird gerechnet. Mit der nächsten Ablesung erscheinen hier alle Ergebnisse.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a></div>`;
-  if (clash) return `<div class="sect"><div class="warnbox"><p><strong>Diese Stände passen nicht zusammen.</strong> ${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht.</p><p>Prüfe im <a href="#archiv">Archiv</a>, ob Fotos oder Zahlen vertauscht sind. Hatte ein Zähler beim Einbau schon einen Stand, trag ihn hier ein.</p></div>${startForm(true)}</div>`;
+function firstOnly(r, d, clash, preview) {
+  if (!preview && hasStart()) return `<div class="sect"><h2>Startstand gespeichert</h2><p>Ab ${day(r.t)} wird gerechnet. Mit der nächsten Ablesung erscheinen hier alle Ergebnisse.</p><a class="btn pri" href="#ablesen">Ablesung eintragen</a></div>`;
+  if (clash) {
+    const n = r.z1b - r.z2b, p = r.z2l - r.z1l;
+    return `<div class="sect"><div class="warnbox"><p><strong>Diese Stände passen nicht zusammen.</strong> ${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht.</p><p>Meist ist eine Zahl falsch gelesen oder zwei Fotos sind vertauscht. Hatte ein Zähler beim Einbau schon einen Stand, trag ihn ${preview ? 'nach dem Speichern' : 'unten'} ein.</p>${preview ? '' : '<p><button data-do="fix">Ablesung prüfen</button></p>'}</div>
+      <h2>Was trotzdem feststeht</h2><dl>${row('Netzbezug gesamt', kwh(r.z1b))}${row('Einspeisung ins Netz', kwh(r.z1l))}${row('Haushalt aus dem Netz', kwh(r.z2b))}${n >= 0 ? row(`${esc(settings.wp)} aus dem Netz`, kwh(n)) : ''}${p >= 0 ? row(`${esc(settings.wp)} aus PV`, kwh(p)) : ''}</dl><p><small>Direkt von den Zählern, also seit deren Einbau.</small></p></div>${preview ? '' : `<div class="sect">${startForm(true)}</div>`}`;
+  }
   const t = [...tariffs].sort((a, b) => b.from.localeCompare(a.from)).find(x => C.dayStart(x.from) <= r.t) || tariffs[0];
   const h = t && d.houseGrid * (t.house ?? 0) / 100, w = t && d.wpGrid * (t.wp ?? t.house ?? 0) / 100;
   return `<div class="sect"><h2>${esc(settings.wp)}</h2><p class="figure"><b>${num(d.wp)}</b> kWh</p>${splitBar(d)}
@@ -86,7 +110,7 @@ function firstOnly(r, d, clash) {
       <p><small>Gerechnet ab 0 kWh, also ab dem Einbau der Zähler. Mit der nächsten Ablesung siehst du auch einzelne Zeiträume.</small></p></div>
     <div class="sect"><h2>Kosten</h2>${t ? `<dl>${row('Haushalt aus dem Netz', eur(h))}${row(`${esc(settings.wp)} aus dem Netz`, eur(w))}${row('Strom ohne Grundpreis', eur(h + w), 'sum')}${t.feed != null ? row('Einspeisevergütung (extra)', eur(d.gridOut * t.feed / 100)) : ''}</dl><p><small>Mit dem Preis ab ${day(C.dayStart(t.from))}. Grundpreis und Abschlag rechnet die App mit, sobald sie das Einbaudatum kennt.</small></p>` : `<p>Trag deine Strompreise ein, dann rechnet die App die Kosten dazu.</p><a class="btn" href="#mehr">Preise eintragen</a>`}</div>
     ${houseSection(d)}
-    <div class="sect"><h2>Mehr mit dem Einbaudatum</h2><p>Damit kommen Verbrauch je Tag und Monat, volle Kosten, die Jahresprognose und die Analyse dazu.</p>${startForm()}</div>`;
+    ${preview ? '' : `<div class="sect"><h2>Mehr mit dem Einbaudatum</h2><p>Damit kommen Verbrauch je Tag und Monat, volle Kosten, die Jahresprognose und die Analyse dazu.</p>${startForm()}</div>`}`;
 }
 function startForm(open) {
   const r = readings[0], extra = r.pv != null || r.heat != null;
@@ -178,7 +202,7 @@ function pageForm() {
   return `<div class="head">${isEdit ? '<a class="back" href="#ablesung">Zurück</a>' : ''}<h1>${isEdit ? 'Ablesung bearbeiten' : 'Neue Ablesung'}</h1></div>
   <div class="pad" style="max-width:760px;margin:auto">
     <p>Vier Fotos, am besten direkt nacheinander: Z1 und Z2, jeweils 1.8.0 und 2.8.0. Nimm den Aufkleber Z1 oder Z2 mit aufs Bild, dann ordnet die App jedes Foto selbst zu.</p>
-    <input type="file" id="multi" accept="image/*" multiple><label for="multi" class="btn wide">Alle 4 Fotos auf einmal wählen</label><p class="hint" id="f-read" role="status" style="margin-top:8px"></p>
+    <input type="file" id="multi" accept="image/*" multiple><label for="multi" class="btn wide">Alle 4 Fotos auf einmal wählen</label><p class="hint" id="f-read" role="status" style="margin-top:8px"></p><div id="f-top"></div>
     <div class="slots">${SLOTS.map(s => `<section class="slot" id="slot-${s.key}"></section>`).join('')}</div>
     <div class="stack">
       <label><span>Zeitpunkt</span><input type="datetime-local" id="f-t" value="${localISO(stamp(f))}"><small id="f-when"></small></label>
@@ -233,18 +257,19 @@ function paintCheck() {
   const f = form(), r = toReading(f), base = own(), out = [];
   const warn = C.check(r, base).map(w => w.text);
   if (warn.length) out.push(`<div class="warnbox">${warn.map(w => `<p>${esc(w)}</p>`).join('')}</div>`);
-  const prev = r.reset ? null : base.filter(x => x.t < r.t && x.id !== r.id).at(-1);
-  if (prev && !warn.length && SLOTS.every(s => r[s.key] != null && !isNaN(r[s.key]))) {
-    const d = C.derive(C.windowSum(C.intervals([prev, r]), prev.t, r.t));
-    if (d.days) out.push(`<div class="note"><p>Seit ${day(prev.t)}: <strong>${esc(settings.wp)} ${kwh(d.wp)}</strong>, davon ${kwh(d.wpPv)} aus PV. Haushalt aus dem Netz ${kwh(d.houseGrid)}, eingespeist ${kwh(d.gridOut)}.</p></div>`);
+  const prev = r.reset ? null : base.filter(x => x.t < r.t && x.id !== r.id).at(-1), clash = !prev && !warn.length ? C.zeroConflict(r) : null, m = missing(r), rows = [];
+  if (!warn.length) { // so viel rechnen, wie die bisherigen Zahlen hergeben
+    const v = k => valid(r[k]) ? r[k] - (prev ? prev[k] : 0) : null, two = (a, b) => v(a) != null && v(b) != null && v(a) - v(b) >= -C.TOLERANCE ? Math.max(0, v(a) - v(b)) : null, add = (n, x, c) => x != null && rows.push(row(n, kwh(x), c));
+    const net = two('z1b', 'z2b'), pv = two('z2l', 'z1l');
+    if (net != null && pv != null) add(esc(settings.wp), net + pv, 'sum');
+    add(`${esc(settings.wp)} aus dem Netz`, net); add(`${esc(settings.wp)} aus PV`, pv); add('Haushalt aus dem Netz', v('z2b')); add('Netzbezug gesamt', v('z1b')); add('Einspeisung ins Netz', v('z1l'));
   }
-  if (!prev && !warn.length) {
-    const has = (...k) => k.every(x => r[x] != null && !isNaN(r[x])), clash = C.zeroConflict(r), t = [];
-    if (has('z1b', 'z2b')) t.push(`${esc(settings.wp)} aus dem Netz ${kwh(Math.max(0, r.z1b - r.z2b))}`); if (has('z1l', 'z2l')) t.push(`${esc(settings.wp)} aus PV ${kwh(Math.max(0, r.z2l - r.z1l))}`);
-    if (has('z2b')) t.push(`Haushalt aus dem Netz ${kwh(r.z2b)}`); if (has('z1b')) t.push(`Netzbezug gesamt ${kwh(r.z1b)}`); if (has('z1l')) t.push(`eingespeist ${kwh(r.z1l)}`);
-    if (clash) out.push(`<div class="warnbox"><p>${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht. Sind Fotos vertauscht?</p></div>`);
-    else if (t.length) out.push(`<div class="note"><p><strong>Seit Einbau der Zähler:</strong> ${t.join(', ')}.</p></div>`);
+  if (clash) {
+    const swap = !m.length && !C.zeroConflict({ z1b: r.z2b, z1l: r.z2l, z2b: r.z1b, z2l: r.z1l });
+    out.push(`<div class="warnbox"><p>${esc(clash)} Haben beide Zähler gleichzeitig bei 0 begonnen, geht das nicht. Bitte vergleiche die Zahlen mit den Fotos.</p>${swap ? '<p>Mit vertauschten Zählern würde es passen.</p><p><button data-do="swap">Z1 und Z2 tauschen</button></p>' : ''}</div>`);
   }
+  const top = $('#f-top');
+  if (top) top.innerHTML = !rows.length && !out.length ? '' : `<div class="note"><h3 style="margin:0 0 4px">${prev ? `Seit ${day(prev.t)}` : 'Ergebnis seit Einbau der Zähler'}</h3>${rows.length ? `<dl>${rows.join('')}</dl>` : ''}<p style="margin-top:10px">${warn.length || clash ? '<strong>Etwas passt noch nicht.</strong> Der Hinweis steht unten über „Geprüft, speichern“.' : m.length ? `<strong>Es fehlt noch ${list(m)}.</strong> Danach ist das Ergebnis vollständig.` : f === edit ? 'Änderungen gelten erst nach dem Speichern.' : '<strong>Noch nicht gespeichert.</strong> Zahlen mit den Fotos vergleichen, dann unten auf „Geprüft, speichern“ tippen.'}</p></div>`;
   el.innerHTML = out.join('');
 }
 
@@ -271,7 +296,7 @@ async function takePhotos(files, chosen) {
   });
   if (f.auto) { const all = Object.values(f.photos).map(x => x.taken).filter(Boolean); if (all.length) { f.t = Math.max(...all); const i = $('#f-t'); if (i && here()) i.value = localISO(f.t); } }
   reading--; if (chosen) busy[chosen] = false;
-  if (!chosen) say(got.length ? said.join(' ') || (got.length > 1 ? 'Fertig. Bitte Zahlen und Zuordnung prüfen.' : 'Fertig. Bitte Zahl und Zuordnung prüfen.') : '');
+  if (!chosen) say(got.length ? said.join(' ') || 'Fertig gelesen.' : '');
   if (here()) { SLOTS.forEach(s => paintSlot(s.key)); paintCheck(); }
   if (said.length) toast(said.join(' ')); keepDraft();
 }
@@ -389,7 +414,7 @@ async function saveX(i) {
 function pageMore() {
   const T = [...tariffs].sort((a, b) => b.from.localeCompare(a.from));
   const install = PREVIEW || INSTALLED ? '' : `<div class="sect"><h2>Auf den Home-Bildschirm</h2><p>${IOS ? 'Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“.' : 'Öffne das Browsermenü und wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“.'} Danach startet die App auch ohne Internet.${IOS ? ' Die installierte App hat einen eigenen, leeren Speicher. Bestehende Daten nimmst du mit einer Sicherung mit.' : ''}</p></div>`;
-  return `<div class="head"><h1>Preise &amp; Mehr</h1></div>
+  return `<div class="head"><h1>Preise &amp; Mehr</h1></div>${topBox(updateNote())}
     <div class="sect" style="padding-top:8px"><h2>Strompreise</h2>${T.length ? `<ul class="list" style="margin-bottom:14px">${T.map(t => `<li><a class="entry" href="#mehr" data-tariff="${esc(t.id)}"><b>Ab ${day(C.dayStart(t.from))}${t.demo ? '<span class="tag">Beispiel</span>' : ''}</b><span class="r" style="grid-row:span 2">Ändern</span><small>${[t.house != null && `Haushalt ${num(t.house, 2)} ct`, t.wp != null && `${esc(settings.wp)} ${num(t.wp, 2)} ct`, t.advance != null && `Abschlag ${eur(t.advance)}`].filter(Boolean).join(' · ')}</small></a></li>`).join('')}</ul>` : '<p>Noch keine Preise hinterlegt. Du findest sie auf deiner Stromrechnung.</p>'}
       <button data-do="tariff">${T.length ? 'Neuer Preis ab einem Datum' : 'Preise eintragen'}</button><p style="margin-top:10px"><small>Ändert sich dein Preis, leg einen neuen an. Frühere Zeiträume behalten so den Preis von damals.</small></p></div>
     <div class="sect"><h2>Sicherung</h2>${PREVIEW ? '<p>In dieser Vorschau sind Sicherungsdateien gesperrt. In der installierten App erstellst du hier eine ZIP-Datei mit allen Ablesungen, Fotos, Preisen und einer Tabelle für Excel.</p>' : `<p>Alles liegt nur auf diesem Gerät. Löschst du die App oder die Browserdaten, ist es weg. Die Sicherung ist eine ZIP-Datei mit allen Ablesungen, Fotos, Preisen und einer Tabelle für Excel.</p>
@@ -474,6 +499,9 @@ const actions = {
   period: b => { const [a, z] = windowOf(period); period = b.dataset.v === 'own' ? { mode: 'own', from: readings.filter(r => r.t <= a).at(-1)?.id, to: readings.find(r => r.t >= z)?.id } : { mode: b.dataset.v }; render(true); view.querySelector(`[data-v=${b.dataset.v}]`)?.focus({ preventScroll: true }); },
   'demo-on': async () => { const d = demoData(); await db.write([...d.readings.map(r => ['readings', r.id, r]), ...(tariffs.length ? [] : d.tariffs.map(t => ['tariffs', t.id, t]))]); period = { mode: 'last' }; await load(); render(); },
   'demo-off': async () => { await db.write(demoOff()); await load(); render(); },
+  fix: () => { current = readings[0].id; return startEdit(); },
+  swap: () => { swapPhotos('z1b', 'z2b'); swapPhotos('z1l', 'z2l'); SLOTS.forEach(s => paintSlot(s.key)); paintCheck(); keepDraft(); toast('Z1 und Z2 sind getauscht.'); },
+  update: () => applyUpdate?.(),
   move: b => { swapPhotos(b.dataset.k, b.dataset.to); SLOTS.forEach(s => paintSlot(s.key)); paintCheck(); keepDraft(); $('#v-' + b.dataset.to)?.closest('.slot').scrollIntoView({ block: 'nearest' }); },
   save, photo: b => photoDialog(b.dataset.k), edit: startEdit, backup, tariff: () => tariffDialog(),
   discard: async () => { if (await ask('Eingaben verwerfen?', 'Alle Fotos und Zahlen dieser unfertigen Ablesung werden gelöscht.', 'Verwerfen', true)) { clearTimeout(saveTimer); draft = null; await db.put('kv', 'draft', undefined); render(); } },
@@ -555,7 +583,12 @@ if ('serviceWorker' in navigator && !PREVIEW && isSecureContext) {
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading) location.reload(); });
   navigator.serviceWorker.register('sw.js').then(reg => {
-    const offer = w => { if (w && navigator.serviceWorker.controller) toast('Eine neue Version ist da.', { label: 'Aktualisieren', run: () => { reloading = true; w.postMessage('aktivieren'); } }); };
+    const offer = w => {
+      if (!w || !navigator.serviceWorker.controller) return;
+      waiting = w; applyUpdate = () => { reloading = true; w.postMessage('aktivieren'); };
+      if (/^#(uebersicht|mehr)?$/.test(location.hash || '#') && !dlg.open) render(true); else toast('Eine neue Version ist da.', { label: 'Aktualisieren', run: applyUpdate });
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     if (reg.waiting) offer(reg.waiting);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); }); });
   }).catch(e => console.warn('Offline-Betrieb nicht verfügbar:', e));
