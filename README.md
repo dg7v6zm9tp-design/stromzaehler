@@ -6,10 +6,16 @@ Netz – **Z1** – Wärmepumpe – **Z2** – PV und Haushalt.
 Vier Zählerstände fotografieren, prüfen, speichern. Die App berechnet Verbrauch der Wärmepumpe (Netz und PV getrennt),
 Haushalt, Einspeisung, Kosten und eine Jahresprognose. Alle Daten bleiben auf dem Gerät. Es gibt keinen Server.
 
-## Veröffentlichen mit GitHub Pages
-1. Diesen Ordner in ein Repository legen.
-2. Dort *Settings → Pages → Deploy from a branch*, Branch `main`, Ordner `/ (root)` wählen.
-3. Die angezeigte Adresse auf dem Handy öffnen und zum Home-Bildschirm hinzufügen.
+**App öffnen:** https://dg7v6zm9tp-design.github.io/stromzaehler/
+
+## Auf dem Handy installieren
+- **iPhone:** Adresse in Safari öffnen, „Teilen“, „Zum Home-Bildschirm“. Erst danach Daten eintragen, denn die installierte App hat einen eigenen Speicher.
+- **Android:** Adresse in Chrome öffnen, Menü mit den drei Punkten, „Zum Startbildschirm hinzufügen“ oder „App installieren“.
+
+Jedes Gerät hat sein eigenes Archiv. Zum Umziehen in der App unter „Mehr“ eine Sicherung erstellen und auf dem neuen Gerät einlesen.
+
+## Veröffentlichen
+GitHub Pages liefert den Branch `main` aus (*Settings → Pages → Deploy from a branch*, Ordner `/ (root)`).
 
 **Bei jeder Änderung `VERSION` in `sw.js` erhöhen**, sonst behalten installierte Geräte den alten Stand.
 Zählerfotos und Sicherungen gehören nicht ins Repository.
